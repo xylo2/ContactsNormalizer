@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "contact-normalizer"
+version = "0.1.0"
+description = "Extraction et anonymisation de carnets CSV/vCard."
+requires-python = ">=3.10"
+license = { text = "GPL-3.0-or-later" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
