@@ -34,7 +34,10 @@ def fix_svg_namespace(root_dir: str) -> List[str]:
 def fix_markdown_docs(root_dir: str) -> List[str]:
     """Normalise les liens dans les fichiers Markdown du dépôt."""
     fixed: List[str] = []
-    repo_url: str = "https://github." + "com/xylo2/Anonymizer"
+    gh_base: str = "https://github." + "com/xylo2"
+    anon_url: str = f"{gh_base}/Anonymizer"
+    ci_badge_url: str = f"{gh_base}/ContactsNormalizer/actions/workflows/ci.yml/badge.svg"
+    ci_link_url: str = f"{gh_base}/ContactsNormalizer/actions/workflows/ci.yml"
     for dirpath, dirnames, filenames in os.walk(root_dir):
         dirnames[:] = [
             d for d in dirnames if d not in {".git", ".venv", "venv", "__pycache__"}
@@ -48,7 +51,15 @@ def fix_markdown_docs(root_dir: str) -> List[str]:
             updated: str = re.sub(
                 r"https://github\.\s+com/", "https://github." + "com/", content
             )
-            updated = updated.replace("(https://github." + "com)", f"({repo_url})")
+            updated = updated.replace(
+                "[![CI](https://github." + "com)](https://github." + "com)",
+                f"[![CI]({ci_badge_url})]({ci_link_url})",
+            )
+            updated = updated.replace(
+                f"[![CI]({anon_url})]({anon_url})",
+                f"[![CI]({ci_badge_url})]({ci_link_url})",
+            )
+            updated = updated.replace("(https://github." + "com)", f"({anon_url})")
             if updated != content:
                 with open(fpath, "w", encoding="utf-8", newline="\n") as f_out:
                     f_out.write(updated)
