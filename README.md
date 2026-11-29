@@ -62,6 +62,9 @@ Deux fichiers prêts à importer sont générés :
 1. **Extraction & indexation (`indexed_contacts.txt`)** :
    - Fusionne les prénoms composés, détecte les couples (`Jean et Marie`), corrige les
      inversions `Nom / Prénom` et déduit l'identité depuis l'adresse e-mail si besoin.
+   - Ignore automatiquement les coordonnées ou libellés inscrits dans
+     `excluded_contacts_file` (`output_contacts/excluded_contacts.txt`), afin qu'un
+     contact supprimé ne réapparaisse pas lors des régénérations futures.
 2. **Anonymisation (`anonymized_contacts.txt` & `contact_surnames.txt`)** :
    - Remplace les noms de famille par leur initiale (`Jean Dupont` -> `Jean D.`), résout
      les homonymes (`Jean Du.`, `Jean Du-2`), préserve les enseignes/sociétés et abrège
@@ -83,11 +86,11 @@ Deux fichiers prêts à importer sont générés :
   (ex. `grand`, `blanc`) à ne pas exporter dans `contact_surnames.txt`.
 - `data/mots_exclus.txt` : termes génériques à ignorer lors de l'extraction de noms.
 
-## Intégration avec AnonVault (`doc_anonymizer`)
+## Documentation d'interface
 
-Si le paquet `doc_anonymizer` (**[AnonVault](https://github.com/xylo2/Anonymizer)**) est
-installé dans le même environnement, `run_contacts.py` exécute automatiquement en fin de
-pipeline le pré-scan (`ChatContactPrescanner`) et la fusion (`ContactCatalogMerger`).
+Consultez [docs/CONTACTS_NORMALIZER_INTERFACE.md](docs/CONTACTS_NORMALIZER_INTERFACE.md)
+pour les contrats d'interface CLI, les clés `config.ini`, le format de
+`excluded_contacts_file` et l'API Python publique.
 
 ## Tests et qualité du code
 

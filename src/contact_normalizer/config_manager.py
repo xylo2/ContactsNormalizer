@@ -5,7 +5,7 @@
 
 import configparser
 import os
-from typing import Dict, List, Set
+from typing import Dict, List, Set, Tuple
 from contact_normalizer.core_utils import SharedCoreUtils
 from contact_normalizer.geo_data import FrenchGeoCatalog
 
@@ -67,6 +67,11 @@ class ContactsConfig:
         )
         self.excluded_words_file: str = self._resolve_path(
             "files", "excluded_words_file", "data/mots_exclus.txt"
+        )
+        self.excluded_contacts_file: str = self._resolve_path(
+            "files",
+            "excluded_contacts_file",
+            "output_contacts/excluded_contacts.txt",
         )
         self.output_file: str = self._resolve_path(
             "files",
@@ -163,6 +168,50 @@ class ContactsConfig:
             self.excluded_words_file
         )
         self.domain_aliases: Dict[str, str] = self._load_domain_aliases()
+        self.excluded_contact_identifiers, self.excluded_contact_labels = (
+            self._load_excluded_contacts()
+        )
+
+    def _load_excluded_contacts(self) -> Tuple[Set[str], Set[str]]:
+        """Charge les coordonnées et libellés supprimés depuis excluded_contacts_file."""
+        ids: Set[str] = set()
+        labels: Set[str] = set()
+        if not self.excluded_contacts_file or not os.path.exists(self.excluded_contacts_file):
+            return ids, labels
+        with open(self.excluded_contacts_file, "r", encoding="utf-8", errors="ignore") as f:
+            for raw_line in f:
+                line: str = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                parts: List[str] = (
+                    [p.strip() for p in line.split(self.separator, 1)]
+                    if self.separator in line
+                    else [line]
+                )
+                for part in parts:
+                    if not part:
+                        continue
+                    norm_id: str = SharedCoreUtils.normalize_identifier(part)
+                    if "@" in part or SharedCoreUtils.normalize_phone_identifier(part):
+                        if norm_id:
+                            ids.add(norm_id)
+                    else:
+                        norm_lbl: str = SharedCoreUtils.normalize_compact_text(part)
+                        if norm_lbl:
+                            labels.add(norm_lbl)
+        return ids, labels
+
+    def is_contact_excluded(self, coordinate: str, label: str = "") -> bool:
+        """Indique si une coordonnée ou un libellé figure dans la liste d'exclusion."""
+        if coordinate:
+            norm_coord: str = SharedCoreUtils.normalize_identifier(coordinate)
+            if norm_coord and norm_coord in self.excluded_contact_identifiers:
+                return True
+        if label:
+            norm_lbl: str = SharedCoreUtils.normalize_compact_text(label)
+            if norm_lbl and norm_lbl in self.excluded_contact_labels:
+                return True
+        return False
 
     def get_csv_files(self) -> List[str]:
         """Retourne la liste des fichiers CSV et vCard (.vcf) dans csv_directory."""
@@ -173,9 +222,7 @@ class ContactsConfig:
             low: str = fname.lower()
             if not low.endswith((".csv", ".vcf")):
                 continue
-            if not self.csv_prefixes or any(
-                low.startswith(p) for p in self.csv_prefixes
-            ):
+            if not self.csv_prefixes or any(low.startswith(p) for p in self.csv_prefixes):
                 matched.append(os.path.join(self.csv_directory, fname))
         return matched
 

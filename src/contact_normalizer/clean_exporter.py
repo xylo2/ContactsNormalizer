@@ -74,7 +74,7 @@ class CleanContactsExporter:
             return first_part.strip(), last_part.strip(), org_name
         return person_part, "", org_name
     def _collect_merged_records(self) -> List[Dict[str, object]]:
-        """Lit tous les CSV/vCard, corrige chaque contact et fusionne par identité."""
+        """Lit tous les CSV/vCard, filtre les exclusions, corrige et fusionne par identité."""
         records_by_key: Dict[str, Dict[str, object]] = {}
         ordered_keys: List[str] = []
 
@@ -89,6 +89,8 @@ class CleanContactsExporter:
             for raw_coord, clean_full_name in pairs:
                 display_name: str = clean_full_name.strip()
                 if not display_name:
+                    continue
+                if self.config.is_contact_excluded(raw_coord, display_name):
                     continue
                 norm_key: str = ContactTextUtils.normalize_text(display_name)
                 if not norm_key:
