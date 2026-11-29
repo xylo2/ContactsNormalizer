@@ -1,5 +1,10 @@
 # Commandes pip à exécuter : Aucune dépendance externe requise
 
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Utilisateur_A
+
+"""Module core_utils.py."""
+
 import ctypes
 import os
 import re

@@ -1,0 +1,20 @@
+# Environnements et caches Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+
+# Rapports et artefacts de tests
+.coverage
+.coverage.*
+htmlcov/
+
+# Fichiers temporaires et outils IA locaux
+.watch_clipboard/
+INSTRUCTIONS_IA.md
+.tmp_shared_*
+iaexport

@@ -1,17 +1,21 @@
-# Commandes pip à exécuter : Aucune dépendance externe requise (bibliothèque standard uniquement)
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Utilisateur_A
+
+"""Module deduplicator.py."""
 
 import os
 import re
 from typing import Dict, List, Tuple
 from contact_normalizer.config_manager import ContactsConfig
+from contact_normalizer.core_utils import SharedCoreUtils
 from contact_normalizer.text_utils import ContactTextUtils
 
 
 class ContactsDeduplicator:
     """
-    Lit systématiquement le fichier anonymisé, normalise les alias '+...' des adresses e-mail,
-    supprime les doublons exacts ou équivalents et fusionne les valeurs distinctes partageant
-    une même clé tout en préservant l'ordre d'apparition d'origine.
+    Lit systématiquement le fichier anonymisé, normalise les alias '+...' et
+    les numéros français, supprime les doublons exacts ou équivalents et fusionne
+    les valeurs distinctes partageant une même clé en préservant l'ordre.
     """
 
     def __init__(self, config: ContactsConfig) -> None:
@@ -36,12 +40,15 @@ class ContactsDeduplicator:
         sep_token: str = self.config.merge_separator.strip()
         if sep_token:
             pattern: str = rf"\s+{re.escape(sep_token)}\s+"
-            return [part.strip() for part in re.split(pattern, cleaned) if part.strip()]
+            return [
+                part.strip() for part in re.split(pattern, cleaned) if part.strip()
+            ]
         return [cleaned]
 
     def _normalize_key(self, raw_key: str) -> str:
         """
-        Normalise la clé de gauche (supprime l'alias '+...' s'il s'agit d'une adresse e-mail).
+        Normalise la clé de gauche (supprime l'alias '+...' sur e-mail ou
+        canonise un numéro français au format '0XXXXXXXXX').
 
         :param raw_key: Coordonnée brute située à gauche du séparateur.
         :return: Clé canonique normalisée.
@@ -51,8 +58,9 @@ class ContactsDeduplicator:
             cleaned = ContactTextUtils.normalize_email_alias(cleaned)
             if self.config.lowercase_emails:
                 cleaned = cleaned.lower()
-        return cleaned
-
+            return cleaned
+        norm_phone: str = SharedCoreUtils.normalize_fr_phone(cleaned)
+        return norm_phone if norm_phone else cleaned
     def _compute_value_signature(self, label: str) -> Tuple[str, ...]:
         """
         Calcule une signature canonique triée des prénoms et initiales d'un libellé
@@ -62,7 +70,9 @@ class ContactsDeduplicator:
         :return: Tuple trié des jetons normalisés représentant l'identité.
         """
         base_part, _, _ = ContactTextUtils.clean_display_name(label)
-        raw_tokens: List[str] = [t for t in re.split(r"[\s\.\-&]+", base_part) if t]
+        raw_tokens: List[str] = [
+            t for t in re.split(r"[\s\.\-&]+", base_part) if t
+        ]
         meaningful: List[str] = []
         for tok in raw_tokens:
             norm_tok: str = ContactTextUtils.normalize_text(tok)
@@ -71,6 +81,7 @@ class ContactsDeduplicator:
         if not meaningful:
             return (ContactTextUtils.normalize_text(label),)
         return tuple(sorted(meaningful))
+
     def _is_better_variant(self, candidate: str, existing: str) -> bool:
         """
         Détermine si un libellé candidat est plus lisible qu'un libellé équivalent déjà retenu
@@ -80,12 +91,15 @@ class ContactsDeduplicator:
         :param existing: Libellé déjà mémorisé pour la même signature.
         :return: True si le candidat doit remplacer l'existant.
         """
-        cand_has_conj: bool = bool(re.search(r"\b(?:et|&)\b", candidate, flags=re.IGNORECASE))
-        exist_has_conj: bool = bool(re.search(r"\b(?:et|&)\b", existing, flags=re.IGNORECASE))
+        cand_has_conj: bool = bool(
+            re.search(r"\b(?:et|&)\b", candidate, flags=re.IGNORECASE)
+        )
+        exist_has_conj: bool = bool(
+            re.search(r"\b(?:et|&)\b", existing, flags=re.IGNORECASE)
+        )
         if cand_has_conj and not exist_has_conj:
             return True
         return False
-
     def process(self) -> Tuple[int, int, int]:
         """
         Lit le fichier anonymisé, dédoublonne les lignes exactes ou équivalentes,
@@ -97,7 +111,9 @@ class ContactsDeduplicator:
         output_path: str = self.config.deduplicated_output_file
 
         if not os.path.exists(input_path):
-            raise FileNotFoundError(f"Le fichier anonymisé '{input_path}' est introuvable.")
+            raise FileNotFoundError(
+                f"Le fichier anonymisé '{input_path}' est introuvable."
+            )
 
         grouped_entries: Dict[str, List[str]] = {}
         grouped_signatures: Dict[str, Dict[Tuple[str, ...], int]] = {}
@@ -126,10 +142,14 @@ class ContactsDeduplicator:
                         grouped_entries[clean_key].append(val)
                     else:
                         existing_idx: int = sig_map[sig]
-                        if self._is_better_variant(val, grouped_entries[clean_key][existing_idx]):
+                        if self._is_better_variant(
+                            val, grouped_entries[clean_key][existing_idx]
+                        ):
                             grouped_entries[clean_key][existing_idx] = val
 
-        merged_keys_count: int = sum(1 for vals in grouped_entries.values() if len(vals) > 1)
+        merged_keys_count: int = sum(
+            1 for vals in grouped_entries.values() if len(vals) > 1
+        )
         output_dir: str = os.path.dirname(output_path)
         if output_dir:
             os.makedirs(output_dir, exist_ok=True)

@@ -1,5 +1,10 @@
 # Commandes pip à exécuter : Aucune dépendance externe requise (bibliothèque standard uniquement)
 
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Utilisateur_A
+
+"""Module vcard_reader.py."""
+
 import os
 import quopri
 import re

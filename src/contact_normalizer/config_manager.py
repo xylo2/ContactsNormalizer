@@ -1,7 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Utilisateur_A
+
+"""Module config_manager.py."""
+
 import configparser
 import os
 from typing import Dict, List, Set
 from contact_normalizer.core_utils import SharedCoreUtils
+from contact_normalizer.geo_data import FrenchGeoCatalog
 
 
 class ContactsConfig:
@@ -45,7 +51,6 @@ class ContactsConfig:
         self.encoding: str = self.parser.get(
             "files", "encoding", fallback="utf-8-sig"
         ).strip()
-
         self.first_names_file: str = self._resolve_path(
             "files", "first_names_file", "data/prenoms.txt"
         )
@@ -64,7 +69,9 @@ class ContactsConfig:
             "files", "excluded_words_file", "data/mots_exclus.txt"
         )
         self.output_file: str = self._resolve_path(
-            "files", "output_file", "output_contacts/.intermediates/indexed_contacts.txt"
+            "files",
+            "output_file",
+            "output_contacts/.intermediates/indexed_contacts.txt",
         )
         self.anonymized_output_file: str = self._resolve_path(
             "files",
@@ -136,7 +143,9 @@ class ContactsConfig:
             "anonymizer", "extra_locations", ""
         )
         self.masked_locations.update(self.extra_locations)
-        self.all_excluded_locations_norm: Set[str] = set(self.masked_locations)
+        self.all_excluded_locations_norm: Set[str] = (
+            FrenchGeoCatalog.build_normalized_set(self.masked_locations)
+        )
         self.surname_collisions: Set[str] = SharedCoreUtils.load_words_set(
             self.surname_collisions_file
         )
@@ -154,7 +163,9 @@ class ContactsConfig:
             low: str = fname.lower()
             if not low.endswith((".csv", ".vcf")):
                 continue
-            if not self.csv_prefixes or any(low.startswith(p) for p in self.csv_prefixes):
+            if not self.csv_prefixes or any(
+                low.startswith(p) for p in self.csv_prefixes
+            ):
                 matched.append(os.path.join(self.csv_directory, fname))
         return matched
 

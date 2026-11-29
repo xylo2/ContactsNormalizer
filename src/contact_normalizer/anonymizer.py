@@ -1,5 +1,10 @@
 # Commandes pip à exécuter : Aucune dépendance externe requise (bibliothèque standard uniquement)
 
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Utilisateur_A
+
+"""Module anonymizer.py."""
+
 import csv
 import os
 import re
@@ -274,7 +279,7 @@ class ContactsAnonymizer:
 
     def export_surnames_file(self, resolved_surname_aliases: Optional[Dict[str, str]] = None) -> int:
         """Exporte les noms de famille uniques de personnes physiques dans contact_surnames.txt."""
-                
+
         resolved_map: Dict[str, str] = resolved_surname_aliases or {}
         surnames_map: Dict[str, str] = {}
         for base_name, raw_last in self.name_to_last_name.items():

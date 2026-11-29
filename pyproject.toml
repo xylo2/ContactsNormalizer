@@ -9,5 +9,10 @@ description = "Extraction et anonymisation de carnets CSV/vCard."
 requires-python = ">=3.10"
 license = { text = "GPL-3.0-or-later" }
 
+[project.optional-dependencies]
+dev = [
+    "coverage>=7.0",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]

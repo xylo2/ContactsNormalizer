@@ -1,3 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Utilisateur_A
+
+"""Module pipeline_runner.py."""
+
 import os
 import time
 from typing import List, Tuple

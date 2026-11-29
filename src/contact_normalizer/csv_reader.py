@@ -1,5 +1,10 @@
 # Commandes pip à exécuter : Aucune dépendance externe requise
 
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Utilisateur_A
+
+"""Module csv_reader.py."""
+
 import csv
 import os
 import re
