@@ -99,6 +99,16 @@ class ContactsConfig:
             "discovered_contacts_file",
             "output_contacts/discovered_email_contacts.txt",
         )
+        self.clean_csv_output_file: str = self._resolve_path(
+            "files",
+            "clean_csv_output_file",
+            "output_contacts/google_contacts_clean.csv",
+        )
+        self.clean_vcf_output_file: str = self._resolve_path(
+            "files",
+            "clean_vcf_output_file",
+            "output_contacts/contacts_clean.vcf",
+        )
         self.clean_phone_spaces: bool = self.parser.getboolean(
             "formatting", "clean_phone_spaces", fallback=False
         )

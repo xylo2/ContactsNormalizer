@@ -11,8 +11,10 @@ import sys
 from typing import Any, List, Optional, Tuple
 
 ROOT_DIR: str = os.path.dirname(os.path.abspath(__file__))
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
+SRC_DIR: str = os.path.join(ROOT_DIR, "src")
+for _p in (ROOT_DIR, SRC_DIR):
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
 
 
 def _load_contacts_backend() -> Tuple[Any, Any]:
@@ -100,11 +102,12 @@ def _run_optional_doc_anonymizer_sync(
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    """Point d'entrée CLI pour l'extraction et la fusion des contacts."""
+    """Point d'entrée CLI pour l'extraction, la fusion et l'export nettoyé."""
     parser = argparse.ArgumentParser(
-        description="Extraction et unification des contacts."
+        description="Extraction, anonymisation et export propre des contacts."
     )
     parser.add_argument("--config", "-c", default="config.ini")
+    parser.add_argument("--export-clean", action="store_true")
     args, _ = parser.parse_known_args(argv)
 
     cfg_cls, run_cls = _load_contacts_backend()
@@ -114,6 +117,11 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if ret_code == 0:
         _run_optional_doc_anonymizer_sync(config=config, ini_path=args.config)
+        if args.export_clean:
+            from contact_normalizer.clean_exporter import CleanContactsExporter
+
+            count, csv_p, vcf_p = CleanContactsExporter(config=config).export_all()
+            print(f"[EXPORT PROPRE] {count} fiche(s) -> '{csv_p}' & '{vcf_p}'.")
     return ret_code
 
 

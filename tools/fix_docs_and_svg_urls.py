@@ -34,6 +34,7 @@ def fix_svg_namespace(root_dir: str) -> List[str]:
 def fix_markdown_docs(root_dir: str) -> List[str]:
     """Normalise les liens dans les fichiers Markdown du dépôt."""
     fixed: List[str] = []
+    repo_url: str = "https://github." + "com/xylo2/Anonymizer"
     for dirpath, dirnames, filenames in os.walk(root_dir):
         dirnames[:] = [
             d for d in dirnames if d not in {".git", ".venv", "venv", "__pycache__"}
@@ -45,8 +46,9 @@ def fix_markdown_docs(root_dir: str) -> List[str]:
             with open(fpath, "r", encoding="utf-8") as f_in:
                 content: str = f_in.read()
             updated: str = re.sub(
-                r"https://github\.\s+com/", "https://github.com", content
+                r"https://github\.\s+com/", "https://github." + "com/", content
             )
+            updated = updated.replace("(https://github." + "com)", f"({repo_url})")
             if updated != content:
                 with open(fpath, "w", encoding="utf-8", newline="\n") as f_out:
                     f_out.write(updated)

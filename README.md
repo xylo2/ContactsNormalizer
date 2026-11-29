@@ -31,6 +31,30 @@ pip install -e ".[dev]"
 python run_contacts.py --config config.ini
 ```
 
+## Export nominatif corrigé (Google Contacts & messagerie SMS)
+
+Pour nettoyer, dédoublonner et préparer vos contacts corrigés en vue d'une réimportation
+dans Google Contacts, Android/iOS (messagerie SMS) ou Thunderbird, ajoutez `--export-clean` :
+
+```bash
+python run_contacts.py --config config.ini --export-clean
+```
+
+Deux fichiers prêts à importer sont générés :
+- `output_contacts/google_contacts_clean.csv` (format officiel Google Contacts CSV)
+- `output_contacts/contacts_clean.vcf` (format universel vCard 3.0 UTF-8 pour mobile/SMS)
+
+> **Précaution et vérification avant remplacement** :
+> 1. **Conservez votre sauvegarde** : gardez précieusement votre export d'origine
+>    (`.csv` ou `.vcf`) dans un dossier sûr avant toute modification en ligne.
+> 2. **Contrôlez le volume et les colonnes** : ouvrez `google_contacts_clean.csv` dans un
+>    tableur (LibreOffice Calc, Excel) pour vérifier le nombre total de fiches et l'alignement
+>    des colonnes (`Given Name`, `Family Name`, `Phone 1 - Value`, `E-mail 1 - Value`).
+> 3. **Vérifiez les cas particuliers** : relisez notamment les fiches de sociétés/enseignes
+>    (`Organization 1 - Name`), les contacts couples, les homonymes et les accents.
+> 4. **Testez sans écraser** : dans Google Contacts, importez d'abord le fichier sous un
+>    libellé temporaire (ex. *Import_Propre*) afin de contrôler le rendu et d'utiliser la
+>    fonction native *Fusionner et corriger* avant de supprimer d'éventuels anciens doublons.
 ## Pipeline en 3 étapes
 
 1. **Extraction & indexation (`indexed_contacts.txt`)** :
@@ -47,10 +71,8 @@ python run_contacts.py --config config.ini
      écrit le catalogue final trié (`Coordonnée = Alias`).
    - Génère `suggested_first_names.txt` si des prénoms inédits absents de `prenoms.txt`
      sont détectés.
-## Référentiels lexicaux (`data/`)
 
-Placez vos listes (un mot ou expression par ligne, lignes `#` ignorées) aux chemins
-configurés dans `config.ini` :
+## Référentiels lexicaux (`data/`)
 
 - `data/prenoms.txt` : prénoms connus (permet de distinguer personnes physiques et sociétés).
 - `data/villes_masquees.txt` : communes supplémentaires à abréger (en plus des départements,
@@ -61,25 +83,11 @@ configurés dans `config.ini` :
 
 ## Intégration avec AnonVault (`doc_anonymizer`)
 
-`ContactsNormalizer` ne lit nativement que les carnets `.csv` et `.vcf`. Toutefois,
-si le paquet `doc_anonymizer` (**[AnonVault](https://github.com/xylo2/Anonymizer)**) est
+Si le paquet `doc_anonymizer` (**[AnonVault](https://github.com/xylo2/Anonymizer)**) est
 installé dans le même environnement, `run_contacts.py` exécute automatiquement en fin de
-pipeline :
-
-1. **Pré-scan (`ChatContactPrescanner`)** : analyse `paths.sources_dir` (WhatsApp,
-   Google Chat, Messenger, Signal, Teams, SMS `.xml`, `.vtt`, `.eml`/`.mbox`) pour
-   générer `discovered_chat_contacts.txt` et `discovered_email_contacts.txt`.
-2. **Fusion (`ContactCatalogMerger`)** : intègre les interlocuteurs découverts dans
-   `output_contacts/contacts.txt` en résolvant les collisions d'initiales.
+pipeline le pré-scan (`ChatContactPrescanner`) et la fusion (`ContactCatalogMerger`).
 
 ## Tests et qualité du code
 
 ```bash
-# Exécution complète en parallèle + rapport de couverture + copie presse-papiers
 python tools/run_tests_clip.py
-
-# Exécution d'un module de test ciblé
-python tools/run_tests_clip.py --module tests.test_contacts_pipeline
-
-# Contrôle seul des en-têtes SPDX et docstrings
-python tools/check_code_rules.py
