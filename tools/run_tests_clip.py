@@ -107,7 +107,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     full_out: str = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
     print(full_out, flush=True)
 
-    cov_summary: str = extract_coverage_section(full_out)
+    cov_summary: str = "" if args.module else extract_coverage_section(full_out)
     clip_text: str = cov_summary if cov_summary else full_out[-3500:]
     _write_optional_file(args.report_file, clip_text)
     _write_optional_file(args.coverage_file, cov_summary)

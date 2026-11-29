@@ -14,26 +14,15 @@ from contact_normalizer.text_utils import ContactTextUtils
 class ContactsDeduplicator:
     """
     Lit systématiquement le fichier anonymisé, normalise les alias '+...' et
-    les numéros français, supprime les doublons exacts ou équivalents et fusionne
+    les numéros français/internationaux, supprime les doublons et fusionne
     les valeurs distinctes partageant une même clé en préservant l'ordre.
     """
 
     def __init__(self, config: ContactsConfig) -> None:
-        """
-        Initialise le dédoublonneur avec la configuration du projet.
-
-        :param config: Instance de ContactsConfig contenant les chemins et séparateurs.
-        """
         self.config: ContactsConfig = config
 
     def _split_merged_values(self, raw_right: str) -> List[str]:
-        """
-        Découpe la partie droite uniquement sur le séparateur de fusion entouré
-        d'espaces afin de ne pas couper les mots contenant 'et' (ex: 'Cabinet').
-
-        :param raw_right: Partie droite de la ligne après le séparateur principal.
-        :return: Liste des libellés individuels nettoyés.
-        """
+        """Découpe la partie droite uniquement sur le séparateur entouré d'espaces."""
         cleaned: str = raw_right.strip()
         if not cleaned:
             return []
@@ -46,20 +35,14 @@ class ContactsDeduplicator:
         return [cleaned]
 
     def _normalize_key(self, raw_key: str) -> str:
-        """
-        Normalise la clé de gauche (supprime l'alias '+...' sur e-mail ou
-        canonise un numéro français au format '0XXXXXXXXX').
-
-        :param raw_key: Coordonnée brute située à gauche du séparateur.
-        :return: Clé canonique normalisée.
-        """
+        """Canonise l'e-mail (sans +alias) ou le téléphone FR/international."""
         cleaned: str = raw_key.strip()
         if "@" in cleaned:
             cleaned = ContactTextUtils.normalize_email_alias(cleaned)
             if self.config.lowercase_emails:
                 cleaned = cleaned.lower()
             return cleaned
-        norm_phone: str = SharedCoreUtils.normalize_fr_phone(cleaned)
+        norm_phone: str = SharedCoreUtils.normalize_phone_identifier(cleaned)
         return norm_phone if norm_phone else cleaned
     def _compute_value_signature(self, label: str) -> Tuple[str, ...]:
         """

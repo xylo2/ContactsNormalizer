@@ -1,5 +1,3 @@
-# Commandes pip à exécuter : Aucune dépendance externe requise (bibliothèque standard uniquement)
-
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
 
@@ -54,13 +52,23 @@ class VCardContactsReader:
         """Découpe un champ N (Nom;Prénom;DeuxièmePrénom;Préfixe;Suffixe) sur ';' non échappés."""
         parts: List[str] = re.split(r"(?<!\\);", text)
         return [p.replace("\\;", ";").replace("\\,", ",").strip() for p in parts]
+    @staticmethod
+    def _read_vcard_text(file_path: str) -> str:
+        """Lit un fichier .vcf en UTF-8 (avec BOM) ou en repli Windows-1252."""
+        with open(file_path, mode="rb") as f_bin:
+            raw_bytes: bytes = f_bin.read()
+        for enc in ("utf-8-sig", "cp1252"):
+            try:
+                return raw_bytes.decode(enc)
+            except UnicodeDecodeError:
+                continue
+        return raw_bytes.decode("utf-8", errors="replace")
 
     def parse_file_rows(self, file_path: str) -> List[Dict[str, str]]:
         """Retourne les fiches d'un fichier .vcf sous forme de dictionnaires compatibles CSV."""
         if not os.path.exists(file_path):
             return []
-        with open(file_path, mode="r", encoding="utf-8", errors="ignore") as f_vcf:
-            raw_content: str = f_vcf.read()
+        raw_content: str = self._read_vcard_text(file_path)
 
         lines: List[str] = self._unfold_vcard_lines(raw_content)
         rows: List[Dict[str, str]] = []

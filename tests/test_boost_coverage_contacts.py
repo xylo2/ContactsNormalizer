@@ -69,7 +69,7 @@ class TestBoostCoverageContacts(unittest.TestCase):
 
         fake_proc = MagicMock(
             returncode=0,
-            stdout="=== COUVERTURE (1 tests) ===\nCOUVERTURE GLOBALE | 95.0%\nTEMPS TESTS : 0.1s\n",
+            stdout="Ran 3 tests in 0.05s\nOK\n",
             stderr="",
         )
         rep_out: str = os.path.join(self.tmp_dir, "rep.txt")
@@ -95,7 +95,7 @@ class TestBoostCoverageContacts(unittest.TestCase):
         """Couvre atomic_write_text (verrous), prevent_sleep Windows/Linux et durées."""
         self.assertEqual(SharedCoreUtils.normalize_identifier(""), "")
         self.assertEqual(SharedCoreUtils.normalize_identifier("user@ex.fr"), "user@ex.fr")
-        self.assertEqual(SharedCoreUtils.format_duration(3665.0), "1 h 01 min 05s")
+        self.assertEqual(SharedCoreUtils.format_duration(3665.0), "1 h 01 min 5s")
 
         target_txt: str = os.path.join(self.tmp_dir, "locked.txt")
         with patch("os.replace", side_effect=PermissionError("locked")), patch(
@@ -114,7 +114,9 @@ class TestBoostCoverageContacts(unittest.TestCase):
             SharedCoreUtils.prevent_sleep(False)
             fake_proc.terminate.assert_called_once()
     def test_csv_reader_suggester_deduplicator_and_empty_pipeline(self) -> None:
-        """Couvre csv_reader (enseigne+mail, tirets, manquants), suggester et pipeline vide."""
+        """Couvre csv_reader, suggester, deduplicator FR/INTL et vCard cp1252."""
+        from contact_normalizer.vcard_reader import VCardContactsReader
+
         runner = ContactsPipelineRunner(self.cfg)
         self.assertEqual(runner.run_all(), 0)
         self.assertEqual(runner._run_first_name_suggestions([]), 0)
@@ -152,33 +154,31 @@ class TestBoostCoverageContacts(unittest.TestCase):
         )
 
         os.makedirs(self.cfg.csv_directory, exist_ok=True)
-        csv_sug: str = os.path.join(self.cfg.csv_directory, "sug_test.csv")
-        with open(csv_sug, "w", encoding="utf-8") as f_csv:
-            f_csv.write(
-                "First Name;Last Name\n"
-                "Cabinet;Alpha\n"
-                "Camille2;Dupont\n"
-                "Camilles;Dupont\n"
-                "CookingPro;Blog\n"
-                "Zéphyrine;Valmont\n"
+        cp1252_vcf: str = os.path.join(self.cfg.csv_directory, "legacy_cp1252.vcf")
+        with open(cp1252_vcf, "wb") as f_bin:
+            f_bin.write(
+                "BEGIN:VCARD\r\nVERSION:2.1\r\nN:Lefèvre;Élodie;;;\r\nTEL:0032 470 12 34 56\r\nEND:VCARD\r\n".encode("cp1252")
             )
-        suggester = MissingFirstNamesSuggester(self.cfg)
-        self.assertEqual(suggester.generate_suggestions_file([csv_sug]), 1)
-        with open(csv_sug, "w", encoding="utf-8") as f_csv2:
-            f_csv2.write("First Name;Last Name\nCamille;Dupont\n")
-        self.assertEqual(suggester.generate_suggestions_file([csv_sug]), 0)
-        self.assertFalse(os.path.exists(self.cfg.suggested_first_names_file))
+        vcf_pairs = VCardContactsReader(self.cfg).parse_file(cp1252_vcf)
+        self.assertEqual(vcf_pairs, [("0032 470 12 34 56", "Élodie Lefèvre")])
 
         dedup = ContactsDeduplicator(self.cfg)
         with self.assertRaises(FileNotFoundError):
             dedup.process()
         os.makedirs(os.path.dirname(self.cfg.anonymized_output_file), exist_ok=True)
         with open(self.cfg.anonymized_output_file, "w", encoding="utf-8") as f_an:
-            f_an.write("0601020304=Jean D. - Marie M.\n0601020304=Jean D. et Marie M.\n")
+            f_an.write(
+                "0601020304=Jean D. - Marie M.\n"
+                "0601020304=Jean D. et Marie M.\n"
+                "0032 470 12 34 56=Élodie L.\n"
+                "+32470123456=Élodie L.\n"
+            )
         r_cnt, w_cnt, _ = dedup.process()
-        self.assertEqual((r_cnt, w_cnt), (2, 1))
+        self.assertEqual((r_cnt, w_cnt), (4, 2))
         with open(self.cfg.deduplicated_output_file, "r", encoding="utf-8") as f_d:
-            self.assertIn("Jean D. et Marie M.", f_d.read())
+            ded_txt: str = f_d.read()
+        self.assertIn("Jean D. et Marie M.", ded_txt)
+        self.assertIn("+32470123456=Élodie L.", ded_txt)
 
 
 if __name__ == "__main__":

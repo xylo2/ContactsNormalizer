@@ -1,5 +1,3 @@
-# Commandes pip à exécuter : Aucune dépendance externe requise (bibliothèque standard uniquement)
-
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
 
@@ -50,15 +48,18 @@ class ContactTextUtils:
         if not cleaned or not ignored_domains:
             return cleaned
 
-        sep_match: Optional[re.Match[str]] = re.match(r"^(.*?)\s*(?:-|/|–|—)\s*([^\s\-/]+)$", cleaned)
+        sep_match: Optional[re.Match[str]] = re.match(
+            r"^(.*?)\s*(?:-|/|–|—)\s*([^\s\-/]+)$", cleaned
+        )
         if sep_match:
             prefix_part: str = sep_match.group(1).strip()
             suffix_token: str = sep_match.group(2).strip().lower()
             suffix_root: str = next(iter(suffix_token.split(".", 1)), "")
             if prefix_part and (suffix_token in ignored_domains or suffix_root in ignored_domains):
                 return prefix_part
-
-        paren_match: Optional[re.Match[str]] = re.match(r"^(.*?)\s*\(([^)]+)\)$", cleaned)
+        paren_match: Optional[re.Match[str]] = re.match(
+            r"^(.*?)\s*\(([^)]+)\)$", cleaned
+        )
         if paren_match:
             prefix_part = paren_match.group(1).strip()
             paren_token: str = paren_match.group(2).strip().lower()
@@ -76,9 +77,9 @@ class ContactTextUtils:
         :param location_text: Nom du lieu géographique détecté.
         :return: Initiale majuscule suivie d'un point, ou chaîne vide.
         """
-        for ch in location_text.strip():
-            if ch.isalpha():
-                return f"{ch.upper()}."
+        for character in location_text.strip():
+            if character.isalpha():
+                return f"{character.upper()}."
         return ""
 
     @classmethod
@@ -187,24 +188,37 @@ class ContactTextUtils:
         if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in {"co", "com", "org", "net", "gouv", "asso"}:
             return labels[-3].strip()
         return labels[-2].strip()
+    @staticmethod
+    def _extract_letters(text: str) -> str:
+        """Conserve uniquement les caractères alphabétiques d'une chaîne."""
+        letters: List[str] = []
+        for character in text:
+            if character.isalpha():
+                letters.append(character)
+        return "".join(letters)
 
     @staticmethod
-    def format_initials(last_name: str, extra_chars: int = 0) -> str:
-        """
-        Convertit un nom de famille en initiales suivies d'un point.
+    def _contains_digit(text: str) -> bool:
+        """Indique si la chaîne contient au moins un chiffre."""
+        for character in text:
+            if character.isdigit():
+                return True
+        return False
 
-        :param last_name: Nom de famille complet.
-        :param extra_chars: Nombre de lettres supplémentaires à afficher (limité à 1).
-        :return: Initiales formatées.
-        """
-        tokens: List[str] = [t for t in re.split(r"[\s\-]+", last_name.strip()) if any(c.isalpha() for c in t)]
+    @classmethod
+    def format_initials(cls, last_name: str, extra_chars: int = 0) -> str:
+        """Convertit un nom de famille en initiales suivies d'un point."""
+        tokens: List[str] = []
+        for raw_token in re.split(r"[\s\-]+", last_name.strip()):
+            if cls._extract_letters(raw_token):
+                tokens.append(raw_token)
         if not tokens:
             return ""
         letters: List[str] = []
         total_tokens: int = len(tokens)
         clamped_extra: int = min(extra_chars, 1)
         for idx, token in enumerate(tokens):
-            alpha_only: str = "".join(c for c in token if c.isalpha())
+            alpha_only: str = cls._extract_letters(token)
             if not alpha_only:
                 continue
             if idx == total_tokens - 1 and clamped_extra > 0:
@@ -212,7 +226,6 @@ class ContactTextUtils:
             else:
                 letters.append(alpha_only[:1].upper())
         return ".".join(letters) + "." if letters else ""
-
     @classmethod
     def is_non_person_entity(
         cls,
@@ -222,71 +235,66 @@ class ContactTextUtils:
         company_keywords: Set[str],
         frequent_first_names: Set[str],
     ) -> bool:
-        """
-        Détermine si le libellé est une enseigne, société ou pseudo plutôt qu'une personne.
-
-        :param base_name: Nom complet nettoyé de toute parenthèse.
-        :param contact_val: Coordonnée associée (e-mail ou téléphone).
-        :param entity_prefixes: Ensemble des préfixes d'enseignes configurés.
-        :param company_keywords: Ensemble des mots-clés de sociétés.
-        :param frequent_first_names: Ensemble des prénoms connus normalisés.
-        :return: True si le libellé ne doit pas être abrégé en initiale.
-        """
+        """Détermine si le libellé est une enseigne, société ou pseudo."""
         words: List[str] = [w for w in re.split(r"[\s'\-]+", base_name.strip()) if w]
         if not words:
             return False
-        if any(ch.isdigit() for ch in base_name):
+        if cls._contains_digit(base_name):
             return True
         if re.search(r"\b(?:et|&)\b", base_name, flags=re.IGNORECASE):
             return False
 
-        norm_words: List[str] = [cls.normalize_text(w) for w in words if cls.normalize_text(w)]
+        norm_words: List[str] = []
+        for word in words:
+            normalized_word: str = cls.normalize_text(word)
+            if normalized_word:
+                norm_words.append(normalized_word)
         if not norm_words:
             return False
 
         first_norm: str = next(iter(norm_words))
         if first_norm in entity_prefixes:
             return True
-        if any(nw in company_keywords for nw in norm_words):
-            return True
+        for norm_word in norm_words:
+            if norm_word in company_keywords:
+                return True
         if len(norm_words) == 1 and first_norm not in frequent_first_names:
             return True
-        if len(norm_words) >= 2 and not any(nw in frequent_first_names for nw in norm_words):
+        has_known_first_name: bool = any(
+            nw in frequent_first_names for nw in norm_words
+        )
+        if len(norm_words) >= 2 and not has_known_first_name:
             return True
         return False
 
     @staticmethod
     def format_entity_label(base_name: str) -> str:
-        """
-        Capitalise proprement une enseigne ou société.
-
-        :param base_name: Libellé brut de l'enseigne ou société.
-        :return: Libellé proprement capitalisé.
-        """
+        """Capitalise proprement une enseigne ou société."""
         cleaned: str = base_name.strip().strip('"').strip()
         if not cleaned:
             return ""
         if cleaned.isupper():
             parts: List[str] = re.split(r"([\s\-]+)", cleaned)
-            return "".join(p.capitalize() if p and not re.match(r"^[\s\-]+$", p) else p for p in parts)
+            return "".join(
+                p.capitalize() if p and not re.match(r"^[\s\-]+$", p) else p
+                for p in parts
+            )
         return f"{cleaned[:1].upper()}{cleaned[1:]}"
 
     @staticmethod
     def clean_display_name(raw_name: str) -> Tuple[str, str, bool]:
-        """
-        Nettoie les formats spéciaux comme '"Service-Client" <mail@...>' et sépare
-        les éventuelles annotations entre parenthèses en fin de nom.
-
-        :param raw_name: Nom brut issu du fichier indexé.
-        :return: Tuple (nom_nettoyé, suffixe_parenthèse_existant, est_nom_affichage_mail).
-        """
+        """Nettoie les formats RFC et sépare les parenthèses finales."""
         cleaned: str = raw_name.strip().strip('"').strip()
-        rfc_match: Optional[re.Match[str]] = re.match(r'^"?([^"<]+?)"?\s*\x3c[^\x3e]+@[^\x3e]+\x3e$', cleaned)
+        rfc_match: Optional[re.Match[str]] = re.match(
+            r'^"?([^"<]+?)"?\s*\x3c[^\x3e]+@[^\x3e]+\x3e$', cleaned
+        )
         if rfc_match:
             display_label: str = rfc_match.group(1).strip().strip('"').strip()
             return display_label, "", True
 
-        paren_match: Optional[re.Match[str]] = re.match(r"^(.*?)\s*(\([^)]+\))$", cleaned)
+        paren_match: Optional[re.Match[str]] = re.match(
+            r"^(.*?)\s*(\([^)]+\))$", cleaned
+        )
         if paren_match:
             base_name: str = paren_match.group(1).strip().strip('"').strip()
             existing_paren: str = paren_match.group(2).strip()
@@ -296,12 +304,7 @@ class ContactTextUtils:
 
     @staticmethod
     def sanitize_final_line(text: str) -> str:
-        """
-        Supprime les guillemets résiduels et séries de caractères spéciaux en fin de chaîne.
-
-        :param text: Ligne formatée avant écriture.
-        :return: Chaîne propre sans guillemet ni ponctuation multiple en fin de ligne.
-        """
+        """Supprime les guillemets et ponctuations multiples en fin de chaîne."""
         cleaned: str = text.strip().lstrip('"').strip()
         cleaned = re.sub(r"([^\w\s\)\.]+)$", "", cleaned).strip()
         cleaned = re.sub(r"\.{2,}$", ".", cleaned)
