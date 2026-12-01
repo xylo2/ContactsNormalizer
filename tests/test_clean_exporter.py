@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
 
-"""Tests unitaires pour l'export nominatif nettoyé (CSV Google & vCard .vcf)."""
+"""Tests unitaires pour l'export nominatif nettoyé (CSV Google, Outlook & vCard .vcf)."""
 
 import csv
 import os
@@ -22,7 +22,7 @@ from run_contacts import main as run_contacts_main
 
 
 class TestCleanContactsExporter(unittest.TestCase):
-    """Vérifie la fusion, la correction et l'export CSV Google / vCard .vcf."""
+    """Vérifie la fusion, la correction et l'export CSV Google / Outlook / vCard .vcf."""
 
     def setUp(self) -> None:
         self.tmp_dir: str = tempfile.mkdtemp(prefix="test_clean_exp_")
@@ -42,6 +42,7 @@ class TestCleanContactsExporter(unittest.TestCase):
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
+
     def test_merge_and_export_google_csv_and_vcard(self) -> None:
         """Vérifie la fusion multi-fiches, la correction de casse/inversion et l'export."""
         csv_file: str = os.path.join(self.in_dir, "google.csv")
@@ -82,7 +83,6 @@ class TestCleanContactsExporter(unittest.TestCase):
         self.assertEqual(jean_row["E-mail 2 - Value"], "jean.pro@entreprise.fr")
         self.assertEqual(jean_row["Phone 1 - Value"], "0601020304")
         self.assertEqual(jean_row["Phone 2 - Value"], "0788990011")
-
         org_row = by_name["Cabinet Alpha"]
         self.assertEqual(org_row["Organization 1 - Name"], "Cabinet Alpha")
 
@@ -92,6 +92,57 @@ class TestCleanContactsExporter(unittest.TestCase):
         self.assertIn("TEL;TYPE=CELL:0601020304", vcf_txt)
         self.assertIn("TEL;TYPE=VOICE:0788990011", vcf_txt)
 
+    def test_overrides_outlook_csv_and_ui_items_filtering(self) -> None:
+        """Vérifie les fusions/défusions manuelles, l'export Outlook et le filtrage par statut."""
+        import json
 
-if __name__ == "__main__":
-    unittest.main()
+        cfg = ContactsConfig(self.ini_path)
+        os.makedirs(os.path.dirname(cfg.overrides_file), exist_ok=True)
+        with open(cfg.overrides_file, "w", encoding="utf-8") as f_ov:
+            json.dump(
+                {
+                    "splits": {
+                        "camille.a@gmail.com": {
+                            "display_name": "Camille (gmail.com)",
+                            "identifier": "camille.a@gmail.com",
+                        }
+                    },
+                    "merges": {
+                        "marc lefevre": {
+                            "display_name": "Marc Lefevre",
+                            "identifiers": ["marc.lefevre@exemple.fr", "0611223344"],
+                        }
+                    },
+                },
+                f_ov,
+            )
+
+        csv_file: str = os.path.join(self.in_dir, "homonyms.csv")
+        with open(csv_file, "w", encoding="utf-8-sig", newline="") as f_csv:
+            f_csv.write(
+                "First Name,Last Name,E-mail 1 - Value,Phone 1 - Value\n"
+                "Camille,,camille.a@gmail.com ::: camille.b@orange.fr,\n"
+                "Marc,Lefevre,marc.lefevre@exemple.fr,\n"
+                "M. Lefevre,,06 11 22 33 44,\n"
+            )
+
+        exporter = CleanContactsExporter(config=cfg)
+        records = exporter._collect_merged_records()
+        names = {str(r["display_name"]) for r in records}
+        self.assertIn("Camille (gmail.com)", names)
+        self.assertIn("Marc Lefevre", names)
+
+        ui_items = [
+            {"display_name": "Gardé Un", "identifiers": ["g1@ex.fr", "0600000001"], "decision": "keep"},
+            {"display_name": "À Trier Deux", "identifiers": ["t2@ex.fr"], "decision": "undecided"},
+            {"display_name": "Ignoré Trois", "identifiers": ["i3@ex.fr"], "decision": "ignore"},
+        ]
+        keep_recs = exporter.normalize_ui_items_to_records(ui_items, allowed_decisions={"keep"})
+        self.assertEqual(len(keep_recs), 1)
+        outlook_p: str = os.path.join(self.tmp_dir, "out", "outlook.csv")
+        self.assertEqual(exporter.export_records(keep_recs, outlook_p, fmt="outlook_csv"), 1)
+        with open(outlook_p, "r", encoding="utf-8-sig") as f_out:
+            out_txt: str = f_out.read()
+        self.assertIn("Nom complet;Prénom;Nom;", out_txt)
+        self.assertIn("Gardé Un", out_txt)
+        self.assertNotIn("Ignoré Trois", out_txt)

@@ -4,8 +4,9 @@
 """Module config_manager.py."""
 
 import configparser
+import json
 import os
-from typing import Dict, List, Set, Tuple
+from typing import Any, Dict, List, Set, Tuple
 from contact_normalizer.core_utils import SharedCoreUtils
 from contact_normalizer.geo_data import FrenchGeoCatalog
 
@@ -73,6 +74,11 @@ class ContactsConfig:
             "excluded_contacts_file",
             "output_contacts/excluded_contacts.txt",
         )
+        self.overrides_file: str = self._resolve_path(
+            "files",
+            "overrides_file",
+            "output_contacts/contacts_overrides.json",
+        )
         self.output_file: str = self._resolve_path(
             "files",
             "output_file",
@@ -128,49 +134,46 @@ class ContactsConfig:
         ).strip()
 
         self.ignored_domains: Set[str] = self._parse_csv_set(
-            "anonymizer",
-            "ignored_domains",
+            "anonymizer", "ignored_domains",
             "gmail, yahoo, hotmail, outlook, orange, free, sfr, laposte, icloud",
         )
         self.all_ignored_domains_norm: Set[str] = set(self.ignored_domains)
-
         self.entity_prefixes: Set[str] = self._parse_csv_set(
-            "anonymizer",
-            "entity_prefixes",
+            "anonymizer", "entity_prefixes",
             "cabinet, mairie, clinique, hopital, pharmacie, laboratoire, banque, sarl, sas",
         )
         self.all_entity_prefixes_norm: Set[str] = set(self.entity_prefixes)
-
         self.company_keywords: Set[str] = self._parse_csv_set(
-            "anonymizer",
-            "company_keywords",
+            "anonymizer", "company_keywords",
             "immobilier, communication, conseil, assurance, banque, sante, services",
         )
         self.all_company_keywords_norm: Set[str] = set(self.company_keywords)
 
-        self.known_first_names: Set[str] = SharedCoreUtils.load_first_names_set(
-            self.first_names_file
-        )
-        self.masked_locations: Set[str] = SharedCoreUtils.load_locations_set(
-            self.locations_file
-        )
-        self.extra_locations: Set[str] = self._parse_csv_set(
-            "anonymizer", "extra_locations", ""
-        )
+        self.known_first_names: Set[str] = SharedCoreUtils.load_first_names_set(self.first_names_file)
+        self.masked_locations: Set[str] = SharedCoreUtils.load_locations_set(self.locations_file)
+        self.extra_locations: Set[str] = self._parse_csv_set("anonymizer", "extra_locations", "")
         self.masked_locations.update(self.extra_locations)
-        self.all_excluded_locations_norm: Set[str] = (
-            FrenchGeoCatalog.build_normalized_set(self.masked_locations)
-        )
-        self.surname_collisions: Set[str] = SharedCoreUtils.load_words_set(
-            self.surname_collisions_file
-        )
-        self.excluded_words: Set[str] = SharedCoreUtils.load_words_set(
-            self.excluded_words_file
-        )
+        self.all_excluded_locations_norm: Set[str] = FrenchGeoCatalog.build_normalized_set(self.masked_locations)
+        self.surname_collisions: Set[str] = SharedCoreUtils.load_words_set(self.surname_collisions_file)
+        self.excluded_words: Set[str] = SharedCoreUtils.load_words_set(self.excluded_words_file)
         self.domain_aliases: Dict[str, str] = self._load_domain_aliases()
-        self.excluded_contact_identifiers, self.excluded_contact_labels = (
-            self._load_excluded_contacts()
-        )
+        self.excluded_contact_identifiers, self.excluded_contact_labels = self._load_excluded_contacts()
+
+    def load_overrides(self) -> Dict[str, Any]:
+        """Charge les fusions (merges) et défusions (splits) depuis overrides_file."""
+        default_data: Dict[str, Any] = {"merges": {}, "splits": {}}
+        if not self.overrides_file or not os.path.isfile(self.overrides_file):
+            return default_data
+        try:
+            with open(self.overrides_file, "r", encoding="utf-8") as f_in:
+                raw = json.load(f_in)
+            if isinstance(raw, dict):
+                merges = raw.get("merges") if isinstance(raw.get("merges"), dict) else {}
+                splits = raw.get("splits") if isinstance(raw.get("splits"), dict) else {}
+                return {"merges": dict(merges), "splits": dict(splits)}
+        except (OSError, json.JSONDecodeError):
+            pass
+        return default_data
 
     def _load_excluded_contacts(self) -> Tuple[Set[str], Set[str]]:
         """Charge les coordonnées et libellés supprimés depuis excluded_contacts_file."""
@@ -183,11 +186,7 @@ class ContactsConfig:
                 line: str = raw_line.strip()
                 if not line or line.startswith("#"):
                     continue
-                parts: List[str] = (
-                    [p.strip() for p in line.split(self.separator, 1)]
-                    if self.separator in line
-                    else [line]
-                )
+                parts: List[str] = [p.strip() for p in line.split(self.separator, 1)] if self.separator in line else [line]
                 for part in parts:
                     if not part:
                         continue

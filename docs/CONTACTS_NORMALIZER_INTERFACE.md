@@ -17,6 +17,8 @@ Document de référence pour garantir le respect exact des signatures, chemins e
 - `first_names_file`, `locations_file`, `surname_collisions_file`, `excluded_words_file` : référentiels lexicaux.
 - `excluded_contacts_file` : liste noire persistante des contacts supprimés par l'application appelante
   (défaut : `output_contacts/excluded_contacts.txt`).
+- `overrides_file` : règles manuelles de fusion et défusion au format JSON
+  (défaut : `output_contacts/contacts_overrides.json`).
 - `inverted_output_file` : fichier final trié `Coordonnée = Alias` (défaut : `output_contacts/contacts.txt`).
 - `clean_csv_output_file` : export CSV Google Contacts (`output_contacts/google_contacts_clean.csv`).
 - `clean_vcf_output_file` : export vCard 3.0 UTF-8 (`output_contacts/contacts_clean.vcf`).
@@ -52,11 +54,14 @@ Document de référence pour garantir le respect exact des signatures, chemins e
 
 ### `contact_normalizer.config_manager.ContactsConfig`
 - `ContactsConfig(config_path: str = "config.ini")` : charge et résout les chemins, dictionnaires
-  lexicaux, règles d'anonymisation et la liste noire `excluded_contacts_file`.
+  lexicaux, règles d'anonymisation, `excluded_contacts_file` et `overrides_file`
+  (`output_contacts/contacts_overrides.json` par défaut).
 - `get_csv_files() -> List[str]` : retourne les chemins absolus triés des fichiers `.csv` et `.vcf`
   présents dans `csv_directory` (filtrés par `csv_prefixes` si défini).
 - `is_contact_excluded(coordinate: str, label: str = "") -> bool` : retourne `True` si la coordonnée
   canonisée ou le libellé normalisé figure dans `excluded_contacts_file`.
+- `load_overrides() -> Dict[str, Any]` : retourne `{"merges": {...}, "splits": {...}}` depuis
+  `overrides_file`.
 
 ### `contact_normalizer.pipeline_runner.ContactsPipelineRunner`
 - `ContactsPipelineRunner(config: ContactsConfig)` : instancie l'orchestrateur du pipeline.
@@ -67,19 +72,18 @@ Document de référence pour garantir le respect exact des signatures, chemins e
 ### `contact_normalizer.clean_exporter.CleanContactsExporter`
 - `CleanContactsExporter(config: ContactsConfig)` : instancie l'exportateur nominatif nettoyé.
 - `export_all() -> Tuple[int, str, str]` : consolide et fusionne les fiches valides (hors
-  `excluded_contacts_file`), écrit le CSV Google Contacts et le vCard 3.0 UTF-8, et retourne
-  `(nombre_fiches, chemin_csv, chemin_vcf)`.
+  `excluded_contacts_file`, avec application de `overrides_file`), écrit le CSV Google Contacts et
+  le vCard 3.0 UTF-8, et retourne `(nombre_fiches, chemin_csv, chemin_vcf)`.
+- `normalize_ui_items_to_records(items: List[Dict[str, Any]], allowed_decisions: Optional[Set[str]] = None) -> List[Dict[str, object]]` :
+  convertit une liste de fiches GUI filtrées par statut (`"keep"`, `"undecided"`) en enregistrements.
+- `export_records(records: List[Dict[str, object]], target_path: str, fmt: str = "google_csv") -> int` :
+  exporte vers `"google_csv"`, `"outlook_csv"` (`;` UTF-8 BOM) ou `"vcard"`.
 
 ### `contact_normalizer.vcard_reader.VCardContactsReader` & `csv_reader.GoogleContactsReader`
 - `parse_file(file_path: str) -> List[Tuple[str, str]]` : extrait les couples
   `(coordonnée_brute, identité_corrigée)` depuis un fichier `.vcf` ou `.csv`.
 
 ### `contact_normalizer.core_utils.SharedCoreUtils`
-- `normalize_identifier(raw_val: str) -> str` : canonise un e-mail (sans `+alias`, en minuscules)
-  ou un numéro de téléphone français (`0XXXXXXXXX`) ou international (`+XXXXXXXX...`).
-- `normalize_phone_identifier(raw_val: str) -> str` : canonise uniquement un numéro FR ou
-  international (retourne `""` si non reconnu).
-- `normalize_email_alias(raw_email: str, lowercase: bool = True) -> str` : supprime le suffixe
-  `+alias` d'une adresse e-mail.
-- `atomic_write_text(target_path: str, content: str, encoding: str = "utf-8") -> None` : écrit un
-  fichier texte de manière atomique via fichier temporaire + `os.replace` (tolérant aux verrous Windows).
+- `normalize_identifier(raw_val: str) -> str`, `normalize_phone_identifier(raw_val: str) -> str`,
+  `normalize_email_alias(raw_email: str, lowercase: bool = True) -> str`,
+  `atomic_write_text(target_path: str, content: str, encoding: str = "utf-8") -> None`.
