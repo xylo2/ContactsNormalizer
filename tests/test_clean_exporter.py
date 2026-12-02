@@ -42,16 +42,15 @@ class TestCleanContactsExporter(unittest.TestCase):
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
-
-    def test_merge_and_export_google_csv_and_vcard(self) -> None:
-        """Vérifie la fusion multi-fiches, la correction de casse/inversion et l'export."""
+    def test_merge_and_export_google_csv_and_vcard_with_rich_metadata(self) -> None:
+        """Vérifie la fusion, l'identité et la conservation BDAY, ADR, NOTE, ORG, TITLE, URL."""
         csv_file: str = os.path.join(self.in_dir, "google.csv")
         with open(csv_file, "w", encoding="utf-8-sig", newline="") as f_csv:
             f_csv.write(
-                "First Name,Last Name,E-mail 1 - Value,Phone 1 - Value\n"
-                "Dupont,Jean,jean.dupont+impots@exemple.fr,+33 6 01 02 03 04\n"
-                "Jean,Dupont,jean.dupont@exemple.fr,06 01 02 03 04\n"
-                "Cabinet Alpha,,contact@alpha.fr,01 02 03 04 05\n"
+                "First Name,Last Name,E-mail 1 - Value,Phone 1 - Value,Birthday,Address 1 - Formatted,Notes,Website 1 - Value\n"
+                "Dupont,Jean,jean.dupont+impots@exemple.fr,+33 6 01 02 03 04,1985-07-14,\"12 rue des Lilas, 14000 Caen\",Dossier principal,https://exemple.fr\n"
+                "Jean,Dupont,jean.dupont@exemple.fr,06 01 02 03 04,,,Note secondaire,\n"
+                "Cabinet Alpha,,contact@alpha.fr,01 02 03 04 05,,,,\n"
             )
 
         vcf_file: str = os.path.join(self.in_dir, "mobile.vcf")
@@ -59,6 +58,7 @@ class TestCleanContactsExporter(unittest.TestCase):
             f_vcf.write(
                 "BEGIN:VCARD\nVERSION:3.0\n"
                 "N:Dupont;Jean;;;\n"
+                "TITLE:Architecte\n"
                 "TEL:07 88 99 00 11\n"
                 "EMAIL:jean.pro@entreprise.fr\n"
                 "END:VCARD\n"
@@ -83,17 +83,26 @@ class TestCleanContactsExporter(unittest.TestCase):
         self.assertEqual(jean_row["E-mail 2 - Value"], "jean.pro@entreprise.fr")
         self.assertEqual(jean_row["Phone 1 - Value"], "0601020304")
         self.assertEqual(jean_row["Phone 2 - Value"], "0788990011")
+        self.assertEqual(jean_row["Birthday"], "1985-07-14")
+        self.assertEqual(jean_row["Address 1 - Formatted"], "12 rue des Lilas, 14000 Caen")
+        self.assertIn("Dossier principal", jean_row["Notes"])
+        self.assertIn("Note secondaire", jean_row["Notes"])
+        self.assertEqual(jean_row["Organization 1 - Title"], "Architecte")
+        self.assertEqual(jean_row["Website 1 - Value"], "https://exemple.fr")
         org_row = by_name["Cabinet Alpha"]
         self.assertEqual(org_row["Organization 1 - Name"], "Cabinet Alpha")
 
         with open(cfg.clean_vcf_output_file, "r", encoding="utf-8") as f_v_out:
             vcf_txt: str = f_v_out.read()
         self.assertIn("FN:Jean Dupont", vcf_txt)
+        self.assertIn("BDAY:1985-07-14", vcf_txt)
+        self.assertIn("TITLE:Architecte", vcf_txt)
+        self.assertIn("ADR;TYPE=HOME:;;12 rue des Lilas\\, 14000 Caen;;;;", vcf_txt)
+        self.assertIn("URL:https://exemple.fr", vcf_txt)
         self.assertIn("TEL;TYPE=CELL:0601020304", vcf_txt)
         self.assertIn("TEL;TYPE=VOICE:0788990011", vcf_txt)
-
-    def test_overrides_outlook_csv_and_ui_items_filtering(self) -> None:
-        """Vérifie les fusions/défusions manuelles, l'export Outlook et le filtrage par statut."""
+    def test_overrides_outlook_csv_and_ui_items_rich_enrichment(self) -> None:
+        """Vérifie overrides, export Outlook et enrichissement des fiches GUI depuis vCard."""
         import json
 
         cfg = ContactsConfig(self.ini_path)
@@ -126,6 +135,18 @@ class TestCleanContactsExporter(unittest.TestCase):
                 "M. Lefevre,,06 11 22 33 44,\n"
             )
 
+        vcf_rich: str = os.path.join(self.in_dir, "garde.vcf")
+        with open(vcf_rich, "w", encoding="utf-8") as f_vr:
+            f_vr.write(
+                "BEGIN:VCARD\nVERSION:3.0\n"
+                "N:Un;Gardé;;;\n"
+                "EMAIL:g1@ex.fr\n"
+                "BDAY:1990-03-21\n"
+                "ADR:;;5 avenue Foch;Paris;;75016;France\n"
+                "NOTE:Contact prioritaire\n"
+                "END:VCARD\n"
+            )
+
         exporter = CleanContactsExporter(config=cfg)
         records = exporter._collect_merged_records()
         names = {str(r["display_name"]) for r in records}
@@ -145,4 +166,7 @@ class TestCleanContactsExporter(unittest.TestCase):
             out_txt: str = f_out.read()
         self.assertIn("Nom complet;Prénom;Nom;", out_txt)
         self.assertIn("Gardé Un", out_txt)
+        self.assertIn("1990-03-21", out_txt)
+        self.assertIn("5 avenue Foch", out_txt)
+        self.assertIn("Contact prioritaire", out_txt)
         self.assertNotIn("Ignoré Trois", out_txt)

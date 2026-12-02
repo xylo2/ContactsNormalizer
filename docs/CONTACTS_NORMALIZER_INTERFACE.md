@@ -72,16 +72,18 @@ Document de référence pour garantir le respect exact des signatures, chemins e
 ### `contact_normalizer.clean_exporter.CleanContactsExporter`
 - `CleanContactsExporter(config: ContactsConfig)` : instancie l'exportateur nominatif nettoyé.
 - `export_all() -> Tuple[int, str, str]` : consolide et fusionne les fiches valides (hors
-  `excluded_contacts_file`, avec application de `overrides_file`), écrit le CSV Google Contacts et
-  le vCard 3.0 UTF-8, et retourne `(nombre_fiches, chemin_csv, chemin_vcf)`.
+  `excluded_contacts_file`, avec application de `overrides_file`), écrit le CSV Google Contacts,
+  le CSV Outlook et le vCard 3.0 UTF-8 en conservant les métadonnées riches (`org_name`, `title`,
+  `birthday`, `address`, `notes`, `website`), et retourne `(nombre_fiches, chemin_csv, chemin_vcf)`.
 - `normalize_ui_items_to_records(items: List[Dict[str, Any]], allowed_decisions: Optional[Set[str]] = None) -> List[Dict[str, object]]` :
-  convertit une liste de fiches GUI filtrées par statut (`"keep"`, `"undecided"`) en enregistrements.
+  convertit une liste de fiches GUI filtrées par statut (`"keep"`, `"undecided"`) en enregistrements
+  enrichis depuis les carnets sources.
 - `export_records(records: List[Dict[str, object]], target_path: str, fmt: str = "google_csv") -> int` :
   exporte vers `"google_csv"`, `"outlook_csv"` (`;` UTF-8 BOM) ou `"vcard"`.
 
 ### `contact_normalizer.vcard_reader.VCardContactsReader` & `csv_reader.GoogleContactsReader`
-- `parse_file(file_path: str) -> List[Tuple[str, str]]` : extrait les couples
-  `(coordonnée_brute, identité_corrigée)` depuis un fichier `.vcf` ou `.csv`.
+- `parse_file(file_path: str) -> List[Tuple[str, str]]` et `parse_file_rows(file_path: str) -> List[Dict[str, str]]` :
+  extraient les coordonnées, identités et champs complémentaires depuis un fichier `.vcf` ou `.csv`.
 
 ### `contact_normalizer.core_utils.SharedCoreUtils`
 - `normalize_identifier(raw_val: str) -> str`, `normalize_phone_identifier(raw_val: str) -> str`,

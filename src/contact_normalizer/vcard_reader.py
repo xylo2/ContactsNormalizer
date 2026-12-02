@@ -49,9 +49,10 @@ class VCardContactsReader:
 
     @staticmethod
     def _split_unescaped_semicolons(text: str) -> List[str]:
-        """Découpe un champ N (Nom;Prénom;DeuxièmePrénom;Préfixe;Suffixe) sur ';' non échappés."""
+        """Découpe un champ N ou ADR sur ';' non échappés."""
         parts: List[str] = re.split(r"(?<!\\);", text)
         return [p.replace("\\;", ";").replace("\\,", ",").strip() for p in parts]
+
     @staticmethod
     def _read_vcard_text(file_path: str) -> str:
         """Lit un fichier .vcf en UTF-8 (avec BOM) ou en repli Windows-1252."""
@@ -63,21 +64,16 @@ class VCardContactsReader:
             except UnicodeDecodeError:
                 continue
         return raw_bytes.decode("utf-8", errors="replace")
-
     def parse_file_rows(self, file_path: str) -> List[Dict[str, str]]:
         """Retourne les fiches d'un fichier .vcf sous forme de dictionnaires compatibles CSV."""
         if not os.path.exists(file_path):
             return []
         raw_content: str = self._read_vcard_text(file_path)
-
         lines: List[str] = self._unfold_vcard_lines(raw_content)
         rows: List[Dict[str, str]] = []
         in_card: bool = False
-        first_name: str = ""
-        middle_name: str = ""
-        last_name: str = ""
-        full_name: str = ""
-        org_name: str = ""
+        first_name = middle_name = last_name = full_name = org_name = ""
+        title_val = bday_val = adr_val = note_val = url_val = ""
         emails: List[str] = []
         phones: List[str] = []
 
@@ -86,8 +82,8 @@ class VCardContactsReader:
             if upper_line == "BEGIN:VCARD":
                 in_card = True
                 first_name = middle_name = last_name = full_name = org_name = ""
-                emails = []
-                phones = []
+                title_val = bday_val = adr_val = note_val = url_val = ""
+                emails, phones = [], []
                 continue
             if upper_line == "END:VCARD":
                 if in_card and (emails or phones):
@@ -99,6 +95,12 @@ class VCardContactsReader:
                         "Name": effective_full if not (first_name or last_name) else "",
                         "E-mail 1 - Value": ":::".join(emails),
                         "Phone 1 - Value": ":::".join(phones),
+                        "Organization 1 - Name": org_name,
+                        "Organization 1 - Title": title_val,
+                        "Birthday": bday_val,
+                        "Address 1 - Formatted": adr_val,
+                        "Notes": note_val,
+                        "Website 1 - Value": url_val,
                     })
                 in_card = False
                 continue
@@ -122,6 +124,17 @@ class VCardContactsReader:
                 full_name = decoded_val
             elif prop_name == "ORG" and not org_name:
                 org_name = decoded_val.replace(";", " ").strip()
+            elif prop_name == "TITLE" and not title_val:
+                title_val = decoded_val
+            elif prop_name == "BDAY" and not bday_val:
+                bday_val = decoded_val
+            elif prop_name == "ADR" and not adr_val:
+                adr_parts = [p for p in self._split_unescaped_semicolons(raw_val) if p]
+                adr_val = self._decode_vcard_value(params_str, ", ".join(adr_parts))
+            elif prop_name == "NOTE" and not note_val:
+                note_val = decoded_val
+            elif prop_name == "URL" and not url_val:
+                url_val = decoded_val
             elif prop_name == "EMAIL":
                 emails.append(decoded_val)
             elif prop_name == "TEL":
