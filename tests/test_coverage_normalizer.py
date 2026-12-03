@@ -152,7 +152,7 @@ class TestCoverageNormalizer(unittest.TestCase):
 
         svg_p: str = os.path.join(self.tmp_dir, "icon.svg")
         with open(svg_p, "w", encoding="utf-8") as f_s:
-            f_s.write('<svg xmlns="http://w3.org"></svg>')
+            f_s.write('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
         self.assertEqual(fix_docs_and_svg_urls.fix_svg_namespace(self.tmp_dir), ["icon.svg"])
 
         md_p: str = os.path.join(self.tmp_dir, "doc.md")

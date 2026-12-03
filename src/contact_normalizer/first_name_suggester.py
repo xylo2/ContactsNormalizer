@@ -1,5 +1,3 @@
-# Commandes pip à exécuter : Aucune dépendance externe requise (bibliothèque standard uniquement)
-
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
 
@@ -57,7 +55,6 @@ class MissingFirstNamesSuggester:
         "tambouille", "tasty", "tea", "team", "testeuse", "tests", "traiteur",
         "tribunal", "union", "universite", "urssaf", "ville", "vod", "votre",
     })
-
     PSEUDO_SUBSTRINGS: Tuple[str, ...] = (
         "cook", "blog", "miam", "delice", "recette", "gourmand", "cuisine",
         "choco", "cake", "food", "box", "shop", "store", "presse", "mail",
@@ -66,6 +63,7 @@ class MissingFirstNamesSuggester:
     )
 
     def __init__(self, config: ContactsConfig) -> None:
+        """Initialise le détecteur avec le référentiel des prénoms connus."""
         self.config: ContactsConfig = config
         self.known_first_names: Set[str] = {
             SharedCoreUtils.normalize_token(fn.replace("\u00a0", " ").replace("\ufeff", ""))
@@ -147,6 +145,28 @@ class MissingFirstNamesSuggester:
                     candidates.append(token.strip().lower())
         return candidates
 
+    def _collect_from_csv_file(
+        self, contact_path: str, discovered_by_norm: Dict[str, str]
+    ) -> None:
+        """Analyse un fichier CSV unique et ajoute les prénoms inédits trouvés."""
+        with open(contact_path, mode="r", encoding=self.config.encoding, newline="") as f_csv:
+            sample: str = f_csv.read(4096)
+            f_csv.seek(0)
+            reader: csv.DictReader = csv.DictReader(f_csv, delimiter=self._detect_delimiter(sample))
+            if not reader.fieldnames:
+                return
+            target_cols: List[str] = [
+                col for col in reader.fieldnames
+                if col and col.strip().lower() in self.FIRST_NAME_COLUMNS
+            ]
+            if not target_cols:
+                return
+            for row in reader:
+                for cand in self._extract_candidates_from_row(row, target_cols):
+                    norm_key: str = SharedCoreUtils.normalize_token(cand)
+                    if norm_key not in self.known_first_names and norm_key not in discovered_by_norm:
+                        discovered_by_norm[norm_key] = cand
+
     def collect_missing_first_names(self, csv_files: List[str]) -> List[str]:
         """Parcourt tous les fichiers CSV et vCard (.vcf) fournis et retourne les prénoms inédits."""
         from contact_normalizer.vcard_reader import VCardContactsReader
@@ -162,26 +182,8 @@ class MissingFirstNamesSuggester:
                         norm_key: str = SharedCoreUtils.normalize_token(cand)
                         if norm_key not in self.known_first_names and norm_key not in discovered_by_norm:
                             discovered_by_norm[norm_key] = cand
-                continue
-            with open(contact_path, mode="r", encoding=self.config.encoding, newline="") as f_csv:
-                sample: str = f_csv.read(4096)
-                f_csv.seek(0)
-                delimiter: str = self._detect_delimiter(sample)
-                reader: csv.DictReader = csv.DictReader(f_csv, delimiter=delimiter)
-                if not reader.fieldnames:
-                    continue
-                target_cols: List[str] = [
-                    col for col in reader.fieldnames
-                    if col and col.strip().lower() in self.FIRST_NAME_COLUMNS
-                ]
-                if not target_cols:
-                    continue
-                for row in reader:
-                    for cand in self._extract_candidates_from_row(row, target_cols):
-                        norm_key = SharedCoreUtils.normalize_token(cand)
-                        if norm_key not in self.known_first_names and norm_key not in discovered_by_norm:
-                            discovered_by_norm[norm_key] = cand
-
+            else:
+                self._collect_from_csv_file(contact_path, discovered_by_norm)
         return [discovered_by_norm[k] for k in sorted(discovered_by_norm.keys())]
 
     def generate_suggestions_file(self, csv_files: List[str]) -> int:

@@ -6,13 +6,22 @@ build-backend = "setuptools.build_meta"
 name = "contact-normalizer"
 version = "0.1.0"
 description = "Extraction et anonymisation de carnets CSV/vCard."
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "GPL-3.0-or-later" }
 
 [project.optional-dependencies]
 dev = [
-    "coverage>=7.0",
+    "tests-runner @ git+https://github.com/xylo2/TestsRunner.git",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.tests-runner]
+source_dirs = ["src/contact_normalizer"]
+suites = ["tests"]
+require_spdx = true
+fail_on_warnings = false
+max_file_lines = 250
+warn_function_lines = 35
+max_function_lines = 50

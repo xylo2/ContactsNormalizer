@@ -117,6 +117,7 @@ class SharedCoreUtils:
                 if norm:
                     items.add(norm)
         return items
+
     @classmethod
     def load_first_names_set(cls, file_path: str) -> Set[str]:
         """Charge le référentiel des prénoms en un ensemble normalisé."""
@@ -126,7 +127,6 @@ class SharedCoreUtils:
     def load_locations_set(cls, file_path: str) -> Set[str]:
         """Charge un fichier de communes/lieux et retourne un ensemble normalisé."""
         return cls.load_words_set(file_path)
-
     @staticmethod
     def atomic_write_text(
         target_path: str, content: str, encoding: str = "utf-8"
@@ -163,6 +163,7 @@ class SharedCoreUtils:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
             raise
+
     @staticmethod
     def format_duration(seconds: float) -> str:
         """Formate une durée en secondes sous forme lisible (ex: '1 h 05 min 12s')."""
@@ -180,49 +181,50 @@ class SharedCoreUtils:
         rem_min: int = mins % 60
         return f"{hours} h {rem_min:02d} min {rem_sec}s"
 
+    @staticmethod
+    def _prevent_sleep_windows(enable: bool) -> None:
+        """Active ou désactive le maintien éveillé sous Windows."""
+        es_continuous: int = 0x80000000
+        es_system_required: int = 0x00000001
+        es_awaymode_required: int = 0x00000040
+        raw_flags: int = (
+            (es_continuous | es_system_required | es_awaymode_required)
+            if enable
+            else es_continuous
+        )
+        try:
+            ctypes.windll.kernel32.SetThreadExecutionState(  # type: ignore[attr-defined]
+                ctypes.c_uint(raw_flags)
+            )
+        except Exception:
+            pass
+
     @classmethod
     def prevent_sleep(cls, enable: bool = True) -> None:
         """Empêche ou réautorise la mise en veille du système (Windows et Linux)."""
         if os.name == "nt":
-            es_continuous: int = 0x80000000
-            es_system_required: int = 0x00000001
-            es_awaymode_required: int = 0x00000040
-            raw_flags: int = (
-                (es_continuous | es_system_required | es_awaymode_required)
-                if enable
-                else es_continuous
-            )
-            try:
-                ctypes.windll.kernel32.SetThreadExecutionState(  # type: ignore[attr-defined]
-                    ctypes.c_uint(raw_flags)
-                )
-            except Exception:
-                pass
+            cls._prevent_sleep_windows(enable)
             return
-
         if enable:
             if cls._sleep_process is not None:
                 return
             try:
                 cls._sleep_process = subprocess.Popen(
                     [
-                        "systemd-inhibit",
-                        "--what=idle:sleep",
+                        "systemd-inhibit", "--what=idle:sleep",
                         "--who=watch_clipboard",
                         "--why=Anonymisation documentaire en cours",
-                        "sleep",
-                        "infinity",
+                        "sleep", "infinity",
                     ],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
             except Exception:
                 cls._sleep_process = None
-        else:
-            if cls._sleep_process is not None:
-                try:
-                    cls._sleep_process.terminate()
-                    cls._sleep_process.wait(timeout=2.0)
-                except Exception:
-                    pass
-                cls._sleep_process = None
+        elif cls._sleep_process is not None:
+            try:
+                cls._sleep_process.terminate()
+                cls._sleep_process.wait(timeout=2.0)
+            except Exception:
+                pass
+            cls._sleep_process = None

@@ -19,6 +19,7 @@ class ContactsDeduplicator:
     """
 
     def __init__(self, config: ContactsConfig) -> None:
+        """Initialise le dédoublonneur avec la configuration active."""
         self.config: ContactsConfig = config
 
     def _split_merged_values(self, raw_right: str) -> List[str]:
@@ -83,6 +84,34 @@ class ContactsDeduplicator:
         if cand_has_conj and not exist_has_conj:
             return True
         return False
+
+    def _accumulate_line(
+        self,
+        line: str,
+        grouped_entries: Dict[str, List[str]],
+        grouped_signatures: Dict[str, Dict[Tuple[str, ...], int]],
+    ) -> None:
+        """Normalise une ligne et fusionne ses valeurs dans les structures de regroupement."""
+        left_key, raw_right = line.split(self.config.separator, 1)
+        clean_key: str = self._normalize_key(left_key)
+        values: List[str] = self._split_merged_values(raw_right)
+
+        if clean_key not in grouped_entries:
+            grouped_entries[clean_key] = []
+            grouped_signatures[clean_key] = {}
+
+        sig_map: Dict[Tuple[str, ...], int] = grouped_signatures[clean_key]
+        for val in values:
+            sig: Tuple[str, ...] = self._compute_value_signature(val)
+            if sig not in sig_map:
+                sig_map[sig] = len(grouped_entries[clean_key])
+                grouped_entries[clean_key].append(val)
+            else:
+                existing_idx: int = sig_map[sig]
+                if self._is_better_variant(
+                    val, grouped_entries[clean_key][existing_idx]
+                ):
+                    grouped_entries[clean_key][existing_idx] = val
     def process(self) -> Tuple[int, int, int]:
         """
         Lit le fichier anonymisé, dédoublonne les lignes exactes ou équivalentes,
@@ -109,26 +138,7 @@ class ContactsDeduplicator:
                 if not line or self.config.separator not in line:
                     continue
                 raw_line_count += 1
-                left_key, raw_right = line.split(self.config.separator, 1)
-                clean_key: str = self._normalize_key(left_key)
-                values: List[str] = self._split_merged_values(raw_right)
-
-                if clean_key not in grouped_entries:
-                    grouped_entries[clean_key] = []
-                    grouped_signatures[clean_key] = {}
-
-                for val in values:
-                    sig: Tuple[str, ...] = self._compute_value_signature(val)
-                    sig_map: Dict[Tuple[str, ...], int] = grouped_signatures[clean_key]
-                    if sig not in sig_map:
-                        sig_map[sig] = len(grouped_entries[clean_key])
-                        grouped_entries[clean_key].append(val)
-                    else:
-                        existing_idx: int = sig_map[sig]
-                        if self._is_better_variant(
-                            val, grouped_entries[clean_key][existing_idx]
-                        ):
-                            grouped_entries[clean_key][existing_idx] = val
+                self._accumulate_line(line, grouped_entries, grouped_signatures)
 
         merged_keys_count: int = sum(
             1 for vals in grouped_entries.values() if len(vals) > 1

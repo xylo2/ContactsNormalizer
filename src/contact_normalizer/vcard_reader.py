@@ -6,7 +6,7 @@
 import os
 import quopri
 import re
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 from contact_normalizer.config_manager import ContactsConfig
 from contact_normalizer.csv_reader import GoogleContactsReader
 
@@ -19,6 +19,7 @@ class VCardContactsReader:
     """
 
     def __init__(self, config: ContactsConfig) -> None:
+        """Initialise le lecteur vCard avec la configuration active."""
         self.config: ContactsConfig = config
         self._csv_helper: GoogleContactsReader = GoogleContactsReader(config=config)
 
@@ -64,82 +65,94 @@ class VCardContactsReader:
             except UnicodeDecodeError:
                 continue
         return raw_bytes.decode("utf-8", errors="replace")
+    @staticmethod
+    def _new_card_state() -> Dict[str, Any]:
+        """Crée un dictionnaire d'état vierge pour l'analyse d'une fiche vCard."""
+        return {
+            "first_name": "", "middle_name": "", "last_name": "",
+            "full_name": "", "org_name": "", "title": "",
+            "birthday": "", "address": "", "notes": "",
+            "url": "", "emails": [], "phones": [],
+        }
+
+    def _apply_vcard_property(
+        self, state: Dict[str, Any], prop_name: str, params_str: str, raw_val: str
+    ) -> None:
+        """Met à jour l'état d'une fiche vCard à partir d'une propriété décodée."""
+        decoded_val: str = self._decode_vcard_value(params_str, raw_val)
+        if not decoded_val:
+            return
+        if prop_name == "N":
+            n_parts: List[str] = self._split_unescaped_semicolons(raw_val)
+            state["last_name"] = self._decode_vcard_value(params_str, n_parts[0]) if len(n_parts) > 0 else ""
+            state["first_name"] = self._decode_vcard_value(params_str, n_parts[1]) if len(n_parts) > 1 else ""
+            state["middle_name"] = self._decode_vcard_value(params_str, n_parts[2]) if len(n_parts) > 2 else ""
+        elif prop_name == "FN":
+            state["full_name"] = decoded_val
+        elif prop_name == "ORG" and not state["org_name"]:
+            state["org_name"] = decoded_val.replace(";", " ").strip()
+        elif prop_name == "TITLE" and not state["title"]:
+            state["title"] = decoded_val
+        elif prop_name == "BDAY" and not state["birthday"]:
+            state["birthday"] = decoded_val
+        elif prop_name == "ADR" and not state["address"]:
+            adr_parts = [p for p in self._split_unescaped_semicolons(raw_val) if p]
+            state["address"] = self._decode_vcard_value(params_str, ", ".join(adr_parts))
+        elif prop_name == "NOTE" and not state["notes"]:
+            state["notes"] = decoded_val
+        elif prop_name == "URL" and not state["url"]:
+            state["url"] = decoded_val
+        elif prop_name == "EMAIL":
+            state["emails"].append(decoded_val)
+        elif prop_name == "TEL":
+            state["phones"].append(decoded_val)
+
+    @staticmethod
+    def _finalize_card_row(state: Dict[str, Any]) -> Dict[str, str]:
+        """Convertit l'état accumulé d'une fiche vCard en ligne compatible CSV."""
+        first_name: str = str(state["first_name"])
+        last_name: str = str(state["last_name"])
+        effective_full: str = str(state["full_name"] or state["org_name"])
+        return {
+            "First Name": first_name,
+            "Middle Name": str(state["middle_name"]),
+            "Last Name": last_name,
+            "Name": effective_full if not (first_name or last_name) else "",
+            "E-mail 1 - Value": ":::".join(state["emails"]),
+            "Phone 1 - Value": ":::".join(state["phones"]),
+            "Organization 1 - Name": str(state["org_name"]),
+            "Organization 1 - Title": str(state["title"]),
+            "Birthday": str(state["birthday"]),
+            "Address 1 - Formatted": str(state["address"]),
+            "Notes": str(state["notes"]),
+            "Website 1 - Value": str(state["url"]),
+        }
     def parse_file_rows(self, file_path: str) -> List[Dict[str, str]]:
         """Retourne les fiches d'un fichier .vcf sous forme de dictionnaires compatibles CSV."""
         if not os.path.exists(file_path):
             return []
-        raw_content: str = self._read_vcard_text(file_path)
-        lines: List[str] = self._unfold_vcard_lines(raw_content)
+        lines: List[str] = self._unfold_vcard_lines(self._read_vcard_text(file_path))
         rows: List[Dict[str, str]] = []
         in_card: bool = False
-        first_name = middle_name = last_name = full_name = org_name = ""
-        title_val = bday_val = adr_val = note_val = url_val = ""
-        emails: List[str] = []
-        phones: List[str] = []
+        state: Dict[str, Any] = self._new_card_state()
 
         for line in lines:
             upper_line: str = line.upper()
             if upper_line == "BEGIN:VCARD":
                 in_card = True
-                first_name = middle_name = last_name = full_name = org_name = ""
-                title_val = bday_val = adr_val = note_val = url_val = ""
-                emails, phones = [], []
+                state = self._new_card_state()
                 continue
             if upper_line == "END:VCARD":
-                if in_card and (emails or phones):
-                    effective_full: str = full_name or org_name
-                    rows.append({
-                        "First Name": first_name,
-                        "Middle Name": middle_name,
-                        "Last Name": last_name,
-                        "Name": effective_full if not (first_name or last_name) else "",
-                        "E-mail 1 - Value": ":::".join(emails),
-                        "Phone 1 - Value": ":::".join(phones),
-                        "Organization 1 - Name": org_name,
-                        "Organization 1 - Title": title_val,
-                        "Birthday": bday_val,
-                        "Address 1 - Formatted": adr_val,
-                        "Notes": note_val,
-                        "Website 1 - Value": url_val,
-                    })
+                if in_card and (state["emails"] or state["phones"]):
+                    rows.append(self._finalize_card_row(state))
                 in_card = False
                 continue
             if not in_card or ":" not in line:
                 continue
-
             prop_head, raw_val = line.split(":", 1)
             prop_parts: List[str] = prop_head.split(";")
             prop_name: str = prop_parts[0].split(".")[-1].upper().strip()
-            params_str: str = ";".join(prop_parts[1:])
-            decoded_val: str = self._decode_vcard_value(params_str, raw_val)
-            if not decoded_val:
-                continue
-
-            if prop_name == "N":
-                n_parts: List[str] = self._split_unescaped_semicolons(raw_val)
-                last_name = self._decode_vcard_value(params_str, n_parts[0]) if len(n_parts) > 0 else ""
-                first_name = self._decode_vcard_value(params_str, n_parts[1]) if len(n_parts) > 1 else ""
-                middle_name = self._decode_vcard_value(params_str, n_parts[2]) if len(n_parts) > 2 else ""
-            elif prop_name == "FN":
-                full_name = decoded_val
-            elif prop_name == "ORG" and not org_name:
-                org_name = decoded_val.replace(";", " ").strip()
-            elif prop_name == "TITLE" and not title_val:
-                title_val = decoded_val
-            elif prop_name == "BDAY" and not bday_val:
-                bday_val = decoded_val
-            elif prop_name == "ADR" and not adr_val:
-                adr_parts = [p for p in self._split_unescaped_semicolons(raw_val) if p]
-                adr_val = self._decode_vcard_value(params_str, ", ".join(adr_parts))
-            elif prop_name == "NOTE" and not note_val:
-                note_val = decoded_val
-            elif prop_name == "URL" and not url_val:
-                url_val = decoded_val
-            elif prop_name == "EMAIL":
-                emails.append(decoded_val)
-            elif prop_name == "TEL":
-                phones.append(decoded_val)
-
+            self._apply_vcard_property(state, prop_name, ";".join(prop_parts[1:]), raw_val)
         return rows
 
     def parse_file(self, file_path: str) -> List[Tuple[str, str]]:

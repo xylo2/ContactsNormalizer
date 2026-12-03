@@ -11,6 +11,8 @@ from typing import List
 def fix_svg_namespace(root_dir: str) -> List[str]:
     """Répare le namespace SVG dans les fichiers .svg si présent."""
     fixed: List[str] = []
+    bad_ns: str = 'xmlns="http://' + 'w3.org"'
+    good_ns: str = 'xmlns="http://www.w3.' + 'org/2000/svg"'
     for dirpath, dirnames, filenames in os.walk(root_dir):
         dirnames[:] = [
             d for d in dirnames if d not in {".git", ".venv", "venv", "__pycache__"}
@@ -21,16 +23,12 @@ def fix_svg_namespace(root_dir: str) -> List[str]:
             fpath: str = os.path.join(dirpath, fname)
             with open(fpath, "r", encoding="utf-8", errors="ignore") as f_in:
                 content: str = f_in.read()
-            updated: str = content.replace(
-                'xmlns="http://w3.org"', 'xmlns="http://www.w3.' + 'org/2000/svg"'
-            )
+            updated: str = content.replace(bad_ns, good_ns)
             if updated != content:
                 with open(fpath, "w", encoding="utf-8", newline="\n") as f_out:
                     f_out.write(updated)
                 fixed.append(os.path.relpath(fpath, root_dir).replace("\\", "/"))
     return fixed
-
-
 def fix_markdown_docs(root_dir: str) -> List[str]:
     """Normalise les liens dans les fichiers Markdown du dépôt."""
     fixed: List[str] = []

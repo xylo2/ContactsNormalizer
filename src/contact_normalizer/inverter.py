@@ -1,5 +1,3 @@
-# Commandes pip à exécuter : Aucune dépendance externe requise (bibliothèque standard uniquement)
-
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
 
@@ -38,20 +36,8 @@ class ContactsInverter:
         new_left, new_right = pair
         norm_left: str = ContactTextUtils.normalize_text(new_left)
         return (norm_left, new_left.lower(), new_right.lower())
-
-    def process(self) -> int:
-        """
-        Inverse chaque ligne du fichier dédoublonné (droite = gauche), trie par la nouvelle
-        partie gauche et écrit le résultat de manière atomique dans contacts.txt.
-
-        :return: Nombre de lignes écrites dans le fichier inversé.
-        """
-        input_path: str = self.config.deduplicated_output_file
-        output_path: str = self.config.inverted_output_file
-
-        if not os.path.exists(input_path):
-            raise FileNotFoundError(f"Le fichier dédoublonné '{input_path}' est introuvable.")
-
+    def _read_inverted_pairs(self, input_path: str) -> List[Tuple[str, str]]:
+        """Lit le fichier dédoublonné et retourne les paires (libellé, coordonnée)."""
         inverted_pairs: List[Tuple[str, str]] = []
         with open(input_path, mode="r", encoding="utf-8") as in_file:
             for raw_line in in_file:
@@ -63,7 +49,20 @@ class ContactsInverter:
                 clean_right: str = old_left.strip()
                 if clean_left and clean_right:
                     inverted_pairs.append((clean_left, clean_right))
+        return inverted_pairs
 
+    def process(self) -> int:
+        """
+        Inverse chaque ligne du fichier dédoublonné (droite = gauche), trie par la nouvelle
+        partie gauche et écrit le résultat de manière atomique dans contacts.txt.
+
+        :return: Nombre de lignes écrites dans le fichier inversé.
+        """
+        input_path: str = self.config.deduplicated_output_file
+        if not os.path.exists(input_path):
+            raise FileNotFoundError(f"Le fichier dédoublonné '{input_path}' est introuvable.")
+
+        inverted_pairs: List[Tuple[str, str]] = self._read_inverted_pairs(input_path)
         inverted_pairs.sort(key=self._sort_key)
 
         formatted_lines: List[str] = [
@@ -71,9 +70,8 @@ class ContactsInverter:
             for new_left, new_right in inverted_pairs
         ]
         SharedCoreUtils.atomic_write_text(
-            target_path=output_path,
+            target_path=self.config.inverted_output_file,
             content="".join(formatted_lines),
             encoding="utf-8",
         )
-
         return len(inverted_pairs)

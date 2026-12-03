@@ -26,6 +26,7 @@ class ContactsPipelineRunner:
     """
 
     def __init__(self, config: ContactsConfig) -> None:
+        """Initialise l'orchestrateur avec la configuration active."""
         self.config: ContactsConfig = config
 
     def _run_extraction(self) -> Tuple[int, List[str]]:
