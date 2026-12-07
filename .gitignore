@@ -12,6 +12,7 @@ dist/
 .coverage
 .coverage.*
 htmlcov/
+coverage.txt
 
 # Fichiers temporaires et outils IA locaux
 .watch_clipboard/
