@@ -19,3 +19,5 @@ coverage.txt
 INSTRUCTIONS_IA.md
 .tmp_shared_*
 iaexport
+ci_report.txt
+ci_coverage.txt
