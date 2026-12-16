@@ -1,6 +1,6 @@
 # ContactsNormalizer
 
-[![CI](https://github.com/xylo2/ContactsNormalizer/actions/workflows/ci.yml/badge.svg)](https://github.com/xylo2/ContactsNormalizer/actions/workflows/ci.yml)
+[![CI](https://github.com/xylo2/ContactsNormalizer/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/xylo2/ContactsNormalizer/actions/workflows/ci.yml)
 
 Librairie Python hors-ligne (**GNU GPL v3**) pour normaliser, dédoublonner et anonymiser
 les carnets de contacts `.csv` (Google Contacts, Microsoft 365 / Outlook FR & EN) et
