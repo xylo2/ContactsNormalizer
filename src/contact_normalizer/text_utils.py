@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
 
-"""Module text_utils.py."""
+"""Utilitaires de normalisation et formatage de contacts."""
 
 import re
 from typing import List, Optional, Set, Tuple
@@ -118,7 +118,12 @@ class ContactTextUtils:
     ) -> str:
         """Formate un segment de nom de famille (particule, apostrophe ou initiale)."""
         low_tok: str = token.lower().rstrip("'\u2019")
-        if is_leading and has_following and low_tok in cls.LOWERCASE_LEADING_PARTICLES:
+        if (
+            is_leading
+            and has_following
+            and low_tok in cls.LOWERCASE_LEADING_PARTICLES
+            and token.islower()
+        ):
             return token.lower()
         m_apos = re.match(
             r"^([A-Za-zÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ])(['\u2019])([A-Za-zÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ].*)$",

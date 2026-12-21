@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
 
-"""Module config_manager.py."""
+"""Gestionnaire de configuration INI pour ContactsNormalizer."""
 
 import configparser
 import os
@@ -13,9 +13,7 @@ from contact_normalizer.overrides_store import ContactOverridesStore
 
 
 class ContactsConfig:
-    """
-    Gère le chargement des paramètres du pipeline contacts depuis config.ini.
-    """
+    """Gère le chargement des paramètres du pipeline contacts depuis config.ini."""
 
     DEFAULT_CONFIG_PATH: str = "config.ini"
     _PATH_DEFAULTS: Tuple[Tuple[str, str, str], ...] = (
@@ -100,15 +98,36 @@ class ContactsConfig:
         self._init_formatting_and_rules()
         self._init_lexicons()
 
-    def _init_paths(self) -> None:
-        """Initialise le dossier source, les préfixes et les chemins de fichiers."""
-        default_csv_dir: str = (
+    def _resolve_isolated_csv_dir(self) -> str:
+        """Résout csv_directory et l'isole dans base_dir pour un workspace."""
+        default_csv: str = (
             self.parser.get("paths", "input_contacts_dir", fallback="").strip()
             or "input_contacts"
         )
-        self.csv_directory: str = self._resolve_path(
-            "files", "csv_directory", default_csv_dir
-        )
+        resolved: str = self._resolve_path("files", "csv_directory", default_csv)
+        if not self.parser.has_section("paths"):
+            return resolved
+        ws_norm: str = os.path.normcase(self.base_dir)
+        csv_norm: str = os.path.normcase(resolved)
+        if csv_norm != ws_norm and not csv_norm.startswith(ws_norm + os.sep):
+            isolated: str = os.path.normpath(
+                os.path.join(self.base_dir, "input_contacts")
+            )
+            if os.path.isfile(self.config_path):
+                if not self.parser.has_section("files"):
+                    self.parser.add_section("files")
+                self.parser.set("files", "csv_directory", isolated)
+                try:
+                    with open(self.config_path, "w", encoding="utf-8") as f_out:
+                        self.parser.write(f_out)
+                except OSError:
+                    pass
+            return isolated
+        return resolved
+
+    def _init_paths(self) -> None:
+        """Initialise le dossier source, les préfixes et les chemins de fichiers."""
+        self.csv_directory: str = self._resolve_isolated_csv_dir()
         raw_prefixes: str = self.parser.get("files", "csv_prefixes", fallback="")
         self.csv_prefixes: List[str] = [
             p.strip().lower() for p in raw_prefixes.split(",") if p.strip()

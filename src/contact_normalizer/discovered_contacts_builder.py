@@ -122,9 +122,14 @@ class DiscoveredEmailContactsBuilder:
         return None
 
     def _infer_full_name_from_email(self, email: str) -> Optional[str]:
-        """Déduit 'Prénom Nom' via EmailIdentityParser."""
+        """Déduit 'Prénom Nom' via EmailIdentityParser (jamais un prénom seul)."""
         known_fn: Set[str] = getattr(self.config, "known_first_names", set())
-        return EmailIdentityParser.extract_identity_from_emails([email], known_fn)
+        candidate: Optional[str] = EmailIdentityParser.extract_identity_from_emails(
+            [email], known_fn
+        )
+        if not candidate or len(candidate.split()) < 2:
+            return None
+        return candidate
 
     @staticmethod
     def _next_alias_index(existing_rules: Dict[str, str]) -> int:
@@ -189,7 +194,7 @@ class DiscoveredEmailContactsBuilder:
             inferred_name: Optional[str] = (
                 header_name or self._infer_full_name_from_email(email)
             )
-            if inferred_name and alias:
+            if inferred_name and len(inferred_name.split()) >= 2 and alias:
                 norm_name: str = SharedCoreUtils.normalize_compact_text(inferred_name)
                 if (
                     norm_name not in covered_targets

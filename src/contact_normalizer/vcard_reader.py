@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
 
-"""Module vcard_reader.py."""
+"""Lecteur et normaliseur d'exports vCard (.vcf, versions 2.1, 3.0 et 4.0)."""
 
 import os
 import quopri
@@ -131,8 +131,9 @@ class VCardContactsReader:
             fields["Last Name"] = fields["Last Name"] or ln
         elif prop_name == "ORG":
             raw_org = self._decode_property_value(params_upper, raw_val)
-            fields["Organization Name"] = (
-                fields["Organization Name"] or raw_org.split(";")[0].strip()
+            org_parts: List[str] = [p.strip() for p in raw_org.split(";") if p.strip()]
+            fields["Organization Name"] = fields["Organization Name"] or " ".join(
+                org_parts
             )
         elif prop_name == "ADR":
             fields["Address 1 - Formatted"] = fields[
