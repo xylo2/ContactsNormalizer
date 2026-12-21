@@ -30,6 +30,7 @@ from contact_normalizer.inverter import ContactsInverter
 from contact_normalizer.text_utils import ContactTextUtils
 from contact_normalizer.vcard_reader import VCardContactsReader
 
+
 class TestCoverageNormalizer(unittest.TestCase):
     """Couvre vCard, couples, domaines, inverter, grouping, parser et discovery."""
 
@@ -60,7 +61,6 @@ class TestCoverageNormalizer(unittest.TestCase):
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
-
     def test_vcard_reader_and_anonymizer_couples_and_domains(self) -> None:
         """Couvre VCardContactsReader (.vcf) et ContactsAnonymizer."""
         os.makedirs(self.cfg.csv_directory, exist_ok=True)
@@ -102,6 +102,7 @@ class TestCoverageNormalizer(unittest.TestCase):
         self.assertIn("Service Client", res)
         self.assertIn("Société Alpha L.", res)
         self.assertIn("Marc Du-2", res)
+
     def test_inverter_and_csv_reader_special_cases(self) -> None:
         """Couvre ContactsInverter et les cas limites de GoogleContactsReader."""
         inv = ContactsInverter(self.cfg)
@@ -115,7 +116,6 @@ class TestCoverageNormalizer(unittest.TestCase):
         with open(self.cfg.inverted_output_file, "r", encoding="utf-8") as f_inv:
             lines = [ln.strip() for ln in f_inv if ln.strip()]
         self.assertEqual(lines, ["Alain B.=0605060708", "Zoé M.=0601020304"])
-
         reader = GoogleContactsReader(self.cfg)
         self.assertEqual(reader._strip_glued_trailing_initial("SophieD"), "Sophie")
         self.assertEqual(reader._sanitize_name_part('"Jean [perso]!!!"'), "Jean")
@@ -168,7 +168,6 @@ class TestCoverageNormalizer(unittest.TestCase):
         self.cfg.all_emails_file = emails_pool  # type: ignore[attr-defined]
         added, total = DiscoveredEmailContactsBuilder(self.cfg).build_or_update()
         self.assertEqual((added, total), (2, 2))
-
     def test_core_utils_and_tools_coverage(self) -> None:
         """Couvre SharedCoreUtils, check_code_rules et fix_docs_and_svg_urls."""
         self.assertEqual(
@@ -192,6 +191,11 @@ class TestCoverageNormalizer(unittest.TestCase):
             f_b.write("x = 1\n")
         self.assertGreaterEqual(len(check_code_rules.check_file(bad_py)), 2)
 
+        with patch("os.path.relpath", side_effect=ValueError("different drives")):
+            cross_drive_errs = check_code_rules.check_file(bad_py)
+        self.assertGreaterEqual(len(cross_drive_errs), 2)
+        self.assertIn(os.path.abspath(bad_py), cross_drive_errs[0])
+
         svg_p: str = os.path.join(self.tmp_dir, "icon.svg")
         with open(svg_p, "w", encoding="utf-8") as f_s:
             f_s.write('<svg xmlns="http://' + 'w3.org"></svg>')
@@ -206,6 +210,7 @@ class TestCoverageNormalizer(unittest.TestCase):
         with open(tmp_f, "w", encoding="utf-8") as f_t:
             f_t.write("tmp")
         self.assertEqual(fix_docs_and_svg_urls.cleanup_temp_files(self.tmp_dir), ["iaexport"])
+
 
 if __name__ == "__main__":
     unittest.main()

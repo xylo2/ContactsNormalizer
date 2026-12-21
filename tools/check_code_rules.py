@@ -14,7 +14,6 @@ SPDX_HEADER: str = (
     "# Copyright (C) 2026 Utilisateur_A\n"
 )
 
-
 def _iter_python_files(root_dir: str) -> List[str]:
     """Liste les fichiers Python du projet hors environnements virtuels."""
     targets: List[str] = []
@@ -28,7 +27,6 @@ def _iter_python_files(root_dir: str) -> List[str]:
             if fname.endswith(".py") and fname != "__init__.py":
                 targets.append(os.path.join(dirpath, fname))
     return sorted(targets)
-
 
 def _auto_insert_missing_docstrings(fpath: str) -> bool:
     """Insère automatiquement l'en-tête SPDX et la docstring de module manquants."""
@@ -64,9 +62,13 @@ def _auto_insert_missing_docstrings(fpath: str) -> bool:
     with open(fpath, "w", encoding="utf-8", newline="\n") as f_out:
         f_out.write(new_src)
     return True
+
 def check_file(fpath: str, check_docstrings: bool = True) -> List[str]:
     """Contrôle un fichier Python individuel et retourne les anomalies."""
-    rel: str = os.path.relpath(fpath, ROOT_DIR)
+    try:
+        rel: str = os.path.relpath(fpath, ROOT_DIR)
+    except ValueError:
+        rel = os.path.abspath(fpath)
     errs: List[str] = []
     with open(fpath, "r", encoding="utf-8", errors="replace") as f_in:
         src: str = f_in.read()
@@ -81,7 +83,6 @@ def check_file(fpath: str, check_docstrings: bool = True) -> List[str]:
     except SyntaxError as exc:
         errs.append(f"{rel}: erreur de syntaxe ({exc})")
     return errs
-
 
 def main(argv: Optional[List[str]] = None) -> int:
     """Contrôle les règles de qualité (avec --fix optionnel)."""
@@ -100,7 +101,6 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f" - {err}")
         return 1
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
