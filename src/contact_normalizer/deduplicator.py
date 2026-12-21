@@ -8,148 +8,103 @@ import re
 from typing import Dict, List, Tuple
 from contact_normalizer.config_manager import ContactsConfig
 from contact_normalizer.core_utils import SharedCoreUtils
-from contact_normalizer.text_utils import ContactTextUtils
 
 
 class ContactsDeduplicator:
     """
-    Lit systématiquement le fichier anonymisé, normalise les alias '+...' et
-    les numéros français/internationaux, supprime les doublons et fusionne
-    les valeurs distinctes partageant une même clé en préservant l'ordre.
+    Lit le fichier anonymisé, dédoublonne les numéros de téléphone et adresses
+    e-mail identiques, et écrit le résultat unique dans deduplicated_output_file.
     """
 
     def __init__(self, config: ContactsConfig) -> None:
         """Initialise le dédoublonneur avec la configuration active."""
         self.config: ContactsConfig = config
 
-    def _split_merged_values(self, raw_right: str) -> List[str]:
-        """Découpe la partie droite uniquement sur le séparateur entouré d'espaces."""
-        cleaned: str = raw_right.strip()
-        if not cleaned:
-            return []
-        sep_token: str = self.config.merge_separator.strip()
-        if sep_token:
-            pattern: str = rf"\s+{re.escape(sep_token)}\s+"
-            return [
-                part.strip() for part in re.split(pattern, cleaned) if part.strip()
-            ]
-        return [cleaned]
-
-    def _normalize_key(self, raw_key: str) -> str:
-        """Canonise l'e-mail (sans +alias) ou le téléphone FR/international."""
-        cleaned: str = raw_key.strip()
+    @staticmethod
+    def _normalize_contact_key(raw_contact: str) -> str:
+        """Normalise une coordonnée (e-mail ou téléphone) pour dédoublonnage."""
+        cleaned: str = raw_contact.strip()
         if "@" in cleaned:
-            cleaned = ContactTextUtils.normalize_email_alias(cleaned)
-            if self.config.lowercase_emails:
-                cleaned = cleaned.lower()
-            return cleaned
-        norm_phone: str = SharedCoreUtils.normalize_phone_identifier(cleaned)
-        return norm_phone if norm_phone else cleaned
-    def _compute_value_signature(self, label: str) -> Tuple[str, ...]:
-        """
-        Calcule une signature canonique triée des prénoms et initiales d'un libellé
-        afin de détecter deux variantes d'une même personne ou d'un même couple.
+            return SharedCoreUtils.normalize_email_alias(cleaned, lowercase=True)
 
-        :param label: Libellé anonymisé complet (avec éventuel suffixe entre parenthèses).
-        :return: Tuple trié des jetons normalisés représentant l'identité.
-        """
-        base_part, _, _ = ContactTextUtils.clean_display_name(label)
-        raw_tokens: List[str] = [
-            t for t in re.split(r"[\s\.\-&]+", base_part) if t
-        ]
-        meaningful: List[str] = []
-        for tok in raw_tokens:
-            norm_tok: str = ContactTextUtils.normalize_text(tok)
-            if norm_tok and norm_tok not in {"et"}:
-                meaningful.append(norm_tok)
-        if not meaningful:
-            return (ContactTextUtils.normalize_text(label),)
-        return tuple(sorted(meaningful))
+        digits_only: str = re.sub(r"[\s.\-()]+", "", cleaned)
+        fr_norm: str = SharedCoreUtils.normalize_phone_identifier(digits_only)
+        if fr_norm:
+            return fr_norm
+        if re.match(r"^00[1-9]\d{6,14}$", digits_only):
+            return "+" + digits_only[2:]
+        if re.match(r"^\+[1-9]\d{6,14}$", digits_only):
+            return digits_only
+        return cleaned.lower()
 
-    def _is_better_variant(self, candidate: str, existing: str) -> bool:
-        """
-        Détermine si un libellé candidat est plus lisible qu'un libellé équivalent déjà retenu
-        (privilégie la forme explicite avec 'et'/'&' plutôt qu'une fusion par tiret).
+    @staticmethod
+    def _format_output_contact(raw_contact: str, norm_key: str) -> str:
+        """Formate la coordonnée conservée en sortie."""
+        cleaned: str = raw_contact.strip()
+        if "@" in cleaned:
+            return norm_key
+        if re.match(r"^0[1-9]\d{8}$", norm_key) or re.match(
+            r"^\+[1-9]\d{6,14}$", norm_key
+        ):
+            return norm_key
+        return cleaned
 
-        :param candidate: Nouveau libellé équivalent rencontré.
-        :param existing: Libellé déjà mémorisé pour la même signature.
-        :return: True si le candidat doit remplacer l'existant.
-        """
-        cand_has_conj: bool = bool(
-            re.search(r"\b(?:et|&)\b", candidate, flags=re.IGNORECASE)
-        )
-        exist_has_conj: bool = bool(
-            re.search(r"\b(?:et|&)\b", existing, flags=re.IGNORECASE)
-        )
-        if cand_has_conj and not exist_has_conj:
-            return True
-        return False
+    def _choose_preferred_label(self, existing: str, candidate: str) -> str:
+        """Choisit le libellé le plus riche entre deux entrées."""
+        sep: str = f" {self.config.merge_separator} "
+        if sep in candidate and sep not in existing:
+            return candidate
+        if len(candidate) > len(existing) and " - " not in candidate:
+            return candidate
+        return existing
 
-    def _accumulate_line(
-        self,
-        line: str,
-        grouped_entries: Dict[str, List[str]],
-        grouped_signatures: Dict[str, Dict[Tuple[str, ...], int]],
-    ) -> None:
-        """Normalise une ligne et fusionne ses valeurs dans les structures de regroupement."""
-        left_key, raw_right = line.split(self.config.separator, 1)
-        clean_key: str = self._normalize_key(left_key)
-        values: List[str] = self._split_merged_values(raw_right)
-
-        if clean_key not in grouped_entries:
-            grouped_entries[clean_key] = []
-            grouped_signatures[clean_key] = {}
-
-        sig_map: Dict[Tuple[str, ...], int] = grouped_signatures[clean_key]
-        for val in values:
-            sig: Tuple[str, ...] = self._compute_value_signature(val)
-            if sig not in sig_map:
-                sig_map[sig] = len(grouped_entries[clean_key])
-                grouped_entries[clean_key].append(val)
-            else:
-                existing_idx: int = sig_map[sig]
-                if self._is_better_variant(
-                    val, grouped_entries[clean_key][existing_idx]
-                ):
-                    grouped_entries[clean_key][existing_idx] = val
     def process(self) -> Tuple[int, int, int]:
-        """
-        Lit le fichier anonymisé, dédoublonne les lignes exactes ou équivalentes,
-        fusionne les clés communes distinctes et écrit le résultat sans modifier l'ordre.
-
-        :return: Tuple (lignes_lues, lignes_écrites, clés_fusionnées).
-        """
-        input_path: str = self.config.anonymized_output_file
-        output_path: str = self.config.deduplicated_output_file
-
-        if not os.path.exists(input_path):
+        """Dédoublonne le fichier anonymisé et écrit le résultat."""
+        if not os.path.exists(self.config.anonymized_output_file):
             raise FileNotFoundError(
-                f"Le fichier anonymisé '{input_path}' est introuvable."
+                f"Le fichier anonymisé '{self.config.anonymized_output_file}' "
+                "est introuvable."
             )
 
-        grouped_entries: Dict[str, List[str]] = {}
-        grouped_signatures: Dict[str, Dict[Tuple[str, ...], int]] = {}
-        raw_line_count: int = 0
-        sep_joiner: str = f" {self.config.merge_separator.strip()} "
+        entries_by_key: Dict[str, Tuple[str, str]] = {}
+        ordered_keys: List[str] = []
+        raw_count: int = 0
 
-        with open(input_path, mode="r", encoding="utf-8") as in_file:
+        with open(
+            self.config.anonymized_output_file, mode="r", encoding="utf-8"
+        ) as in_file:
             for raw_line in in_file:
                 line: str = raw_line.rstrip("\r\n")
                 if not line or self.config.separator not in line:
                     continue
-                raw_line_count += 1
-                self._accumulate_line(line, grouped_entries, grouped_signatures)
+                raw_count += 1
+                raw_contact, raw_label = line.split(self.config.separator, 1)
+                contact_clean: str = raw_contact.strip()
+                label_clean: str = raw_label.strip()
+                norm_key: str = self._normalize_contact_key(contact_clean)
 
-        merged_keys_count: int = sum(
-            1 for vals in grouped_entries.values() if len(vals) > 1
+                if norm_key not in entries_by_key:
+                    display_contact: str = self._format_output_contact(
+                        contact_clean, norm_key
+                    )
+                    entries_by_key[norm_key] = (display_contact, label_clean)
+                    ordered_keys.append(norm_key)
+                else:
+                    prev_contact, prev_label = entries_by_key[norm_key]
+                    best_label: str = self._choose_preferred_label(
+                        prev_label, label_clean
+                    )
+                    entries_by_key[norm_key] = (prev_contact, best_label)
+
+        output_lines: List[str] = [
+            f"{entries_by_key[k][0]}{self.config.separator}{entries_by_key[k][1]}\n"
+            for k in ordered_keys
+        ]
+        SharedCoreUtils.atomic_write_text(
+            self.config.deduplicated_output_file,
+            "".join(output_lines),
+            encoding="utf-8",
         )
-        output_dir: str = os.path.dirname(output_path)
-        if output_dir:
-            os.makedirs(output_dir, exist_ok=True)
-
-        with open(output_path, mode="w", encoding="utf-8", newline="\n") as out_file:
-            for key, values in grouped_entries.items():
-                merged_right: str = sep_joiner.join(values)
-                out_file.write(f"{key}{self.config.separator}{merged_right}\n")
-
-        return raw_line_count, len(grouped_entries), merged_keys_count
+        written_count: int = len(output_lines)
+        duplicates_removed: int = raw_count - written_count
+        return raw_count, written_count, duplicates_removed

@@ -3,192 +3,219 @@
 
 """Module clean_records_builder.py."""
 
-import csv
 import os
 import re
 from typing import Any, Dict, List, Set, Tuple
 from contact_normalizer.config_manager import ContactsConfig
 from contact_normalizer.core_utils import SharedCoreUtils
-from contact_normalizer.csv_reader import GoogleContactsReader
-from contact_normalizer.text_utils import ContactTextUtils
-from contact_normalizer.vcard_reader import VCardContactsReader
+from contact_normalizer.source_records_index import SourceRecordsIndex
 
 
 class CleanRecordsBuilder:
     """
-    Lit les carnets CSV et vCard, applique les surcharges manuelles (merges/splits),
-    extrait les métadonnées riches et construit les fiches normalisées dédoublonnées.
+    Construit les fiches de contacts propres et dédoublonnées avec leurs
+    métadonnées riches (société, fonction, anniversaire, adresse, notes, site).
     """
 
-    EXTRA_FIELDS: Tuple[str, ...] = (
-        "org_name", "title", "birthday", "address", "notes", "website"
-    )
-
-    def __init__(
-        self,
-        config: ContactsConfig,
-        csv_reader: GoogleContactsReader,
-        vcf_reader: VCardContactsReader,
-    ) -> None:
-        """Initialise le constructeur de fiches avec les lecteurs CSV et vCard."""
+    def __init__(self, config: ContactsConfig) -> None:
+        """Initialise le constructeur de fiches avec la configuration active."""
         self.config: ContactsConfig = config
-        self.csv_reader: GoogleContactsReader = csv_reader
-        self.vcf_reader: VCardContactsReader = vcf_reader
+        self._source_index: SourceRecordsIndex = SourceRecordsIndex(config)
 
     @staticmethod
-    def normalize_coord_key(raw_coord: str) -> str:
-        """Canonise un e-mail ou un téléphone pour comparaison avec overrides."""
-        clean: str = raw_coord.lstrip("* ").strip()
-        if not clean:
-            return ""
-        if "@" in clean:
-            return SharedCoreUtils.normalize_email_alias(clean, lowercase=True)
-        return SharedCoreUtils.normalize_phone_identifier(clean) or clean
+    def split_full_name(full_name: str, alias: str) -> Tuple[str, str]:
+        """Sépare un nom complet en (Prénom, Nom de famille)."""
+        clean_full: str = full_name.strip()
+        clean_alias: str = alias.strip()
+        if not clean_full:
+            return "", ""
 
-    def split_clean_identity(self, clean_full_name: str) -> Tuple[str, str, str]:
-        """Décompose un libellé corrigé en (Prénom, Nom, Organisation)."""
-        cleaned: str = clean_full_name.strip()
-        if not cleaned:
-            return "", "", ""
-        is_org: bool = ContactTextUtils.is_non_person_entity(
-            cleaned, "", self.config.entity_prefixes,
-            self.config.company_keywords, self.csv_reader.frequent_first_names,
-        )
-        if is_org:
-            return "", "", ContactTextUtils.format_entity_label(cleaned)
-        org_match = re.match(r"^(.*?)\s*\(([^)]+)\)\s*$", cleaned)
-        org_name, person_part = ("", cleaned)
-        if org_match:
-            person_part = org_match.group(1).strip()
-            org_name = org_match.group(2).strip()
-        if " " in person_part:
-            first_part, last_part = person_part.rsplit(" ", 1)
-            return first_part.strip(), last_part.strip(), org_name
-        return person_part, "", org_name
-    @staticmethod
-    def extract_row_extras(row: Dict[str, str]) -> Dict[str, str]:
-        """Extrait anniversaire, adresse postale, notes, société, fonction et site web."""
-        get_f = GoogleContactsReader._get_first_non_empty_field
-        addr: str = get_f(row, ("Address 1 - Formatted", "Adresse postale", "Address", "Adresse"))
-        if not addr:
-            parts: List[str] = [
-                get_f(row, ("Address 1 - Street", "Rue", "Street")),
-                get_f(row, ("Address 1 - Postal Code", "Code postal", "Postal Code")),
-                get_f(row, ("Address 1 - City", "Ville", "City")),
-                get_f(row, ("Address 1 - Country", "Pays", "Country")),
-            ]
-            addr = ", ".join(p for p in parts if p)
-        return {
-            "org_name": get_f(row, ("Organization 1 - Name", "Société", "Company", "Organization")),
-            "title": get_f(row, ("Organization 1 - Title", "Fonction", "Job Title", "Title")),
-            "birthday": get_f(row, ("Birthday", "Date de naissance", "Anniversaire")),
-            "address": addr,
-            "notes": get_f(row, ("Notes", "Note", "Remarques")),
-            "website": get_f(row, ("Website 1 - Value", "Page Web", "Website", "URL")),
-        }
+        if clean_alias and clean_alias != clean_full:
+            parts_alias: List[str] = clean_alias.split()
+            if len(parts_alias) >= 2 and re.match(
+                r"^[A-ZÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ][a-zA-ZÉÈÊËÀÂÄÎÏÔÖÙÛÜÇ\.\-0-9]*$",
+                parts_alias[-1],
+            ):
+                prefix_first: str = " ".join(parts_alias[:-1]).strip()
+                if prefix_first and clean_full.lower().startswith(prefix_first.lower()):
+                    rest: str = clean_full[len(prefix_first) :].strip()
+                    if rest:
+                        return clean_full[: len(prefix_first)].strip(), rest
 
-    @classmethod
-    def merge_extras_into_record(cls, rec: Dict[str, object], extras: Dict[str, str]) -> None:
-        """Complète les champs riches d'une fiche sans écraser les valeurs déjà présentes."""
-        for key in cls.EXTRA_FIELDS:
-            new_val: str = str(extras.get(key) or "").strip()
-            if not new_val:
+        tokens: List[str] = clean_full.split()
+        if len(tokens) == 1:
+            return tokens[0], ""
+        return " ".join(tokens[:-1]), tokens[-1]
+
+    def load_clean_rules(self) -> Dict[str, str]:
+        """Charge toutes les correspondances valides (contacts.txt et manuels)."""
+        rules: Dict[str, str] = {}
+        for path in (
+            self.config.inverted_output_file,
+            self.config.manual_contacts_file,
+        ):
+            if not path or not os.path.exists(path):
                 continue
-            cur_val: str = str(rec.get(key) or "").strip()
-            if not cur_val:
-                rec[key] = new_val
-            elif key == "notes" and new_val not in cur_val:
-                rec[key] = f"{cur_val} | {new_val}"
+            with open(path, "r", encoding="utf-8") as f:
+                for raw_line in f:
+                    line: str = raw_line.strip()
+                    if (
+                        not line
+                        or line.startswith("#")
+                        or self.config.separator not in line
+                    ):
+                        continue
+                    left, right = line.split(self.config.separator, 1)
+                    key: str = left.strip()
+                    alias: str = right.strip()
+                    if not key or not alias:
+                        continue
+                    if self.config.is_contact_excluded(key, label=alias):
+                        continue
+                    rules[key] = alias
+        return rules
 
-    @classmethod
-    def append_coord_to_record(cls, rec: Dict[str, object], raw_coord: str) -> None:
-        """Ajoute un e-mail ou un téléphone canonisé sans doublon à une fiche."""
-        coord: str = raw_coord.strip()
-        if not coord:
-            return
-        if "@" in coord:
-            norm_mail: str = SharedCoreUtils.normalize_email_alias(coord, lowercase=True)
-            seen_e: Set[str] = rec["seen_emails"]  # type: ignore[assignment]
-            if norm_mail and norm_mail not in seen_e:
-                seen_e.add(norm_mail)
-                emails_list: List[str] = rec["emails"]  # type: ignore[assignment]
-                emails_list.append(norm_mail)
-        else:
-            norm_tel: str = SharedCoreUtils.normalize_phone_identifier(coord) or coord
-            seen_p: Set[str] = rec["seen_phones"]  # type: ignore[assignment]
-            if norm_tel and norm_tel not in seen_p:
-                seen_p.add(norm_tel)
-                phones_list: List[str] = rec["phones"]  # type: ignore[assignment]
-                phones_list.append(norm_tel)
+    def _collect_source_index(
+        self,
+    ) -> Tuple[List[Tuple[str, str]], Dict[str, Dict[str, str]]]:
+        """Construit les paires (coord, nom) et l'index des métadonnées riches."""
+        return self._source_index.collect_index()
 
-    def new_empty_record(self, display_name: str) -> Dict[str, object]:
-        """Crée une structure de fiche contact vierge à partir d'un nom affiché."""
-        first_n, last_n, org_n = self.split_clean_identity(display_name)
-        return {
-            "display_name": display_name, "first_name": first_n,
-            "last_name": last_n, "org_name": org_n, "title": "",
-            "birthday": "", "address": "", "notes": "", "website": "",
-            "emails": [], "seen_emails": set(),
-            "phones": [], "seen_phones": set(),
-        }
-    def build_override_lookups(self) -> Tuple[Dict[str, str], Dict[str, str]]:
-        """Construit les tables (coord_norm -> nom_split, coord_ou_nom -> nom_merge)."""
+    def _apply_overrides_to_rules(
+        self,
+        clean_rules: Dict[str, str],
+        source_pairs: List[Tuple[str, str]],
+    ) -> Set[str]:
+        """Complète clean_rules et retourne les alias normalisés issus d'un split."""
+        if not clean_rules:
+            for coord, full_name in source_pairs:
+                clean_rules[coord] = full_name
+        split_aliases: Set[str] = set()
         overrides: Dict[str, Any] = self.config.load_overrides()
-        split_by_coord: Dict[str, str] = {}
-        for raw_k, sp_info in overrides.get("splits", {}).items():
-            if not isinstance(sp_info, dict):
-                continue
-            disp: str = str(sp_info.get("display_name") or "").strip()
-            nk: str = self.normalize_coord_key(str(sp_info.get("identifier") or raw_k).strip())
-            if nk and disp:
-                split_by_coord[nk] = disp
-        merge_by_key: Dict[str, str] = {}
-        for m_key, m_info in overrides.get("merges", {}).items():
-            if not isinstance(m_info, dict):
-                continue
-            disp = str(m_info.get("display_name") or "").strip()
-            if not disp:
-                continue
-            merge_by_key[ContactTextUtils.normalize_text(m_key)] = disp
-            for raw_id in m_info.get("identifiers", []):
-                nk = self.normalize_coord_key(str(raw_id))
-                if nk:
-                    merge_by_key[nk] = disp
-                merge_by_key[ContactTextUtils.normalize_text(str(raw_id))] = disp
-        return split_by_coord, merge_by_key
+        for sp in overrides.get("splits", {}).values():
+            iv: str = str(sp.get("identifier") or "").strip()
+            av: str = str(sp.get("display_name") or sp.get("alias") or "").strip()
+            if iv and av:
+                clean_rules[iv] = av
+                split_aliases.add(SharedCoreUtils.normalize_compact_text(av))
+        for mi in overrides.get("merges", {}).values():
+            av = str(mi.get("display_name") or mi.get("alias") or "").strip()
+            if av:
+                clean_rules[av] = av
+            for iv in mi.get("identifiers", list()):
+                if str(iv).strip() and av:
+                    clean_rules[str(iv).strip()] = av
+        return split_aliases
 
-    def _read_raw_source_rows(self, file_path: str) -> List[Dict[str, str]]:
-        """Lit les dictionnaires bruts d'un fichier CSV ou vCard."""
-        if not os.path.exists(file_path):
-            return []
-        if file_path.lower().endswith(".vcf"):
-            return self.vcf_reader.parse_file_rows(file_path)
-        with open(file_path, mode="r", encoding=self.config.encoding, newline="") as f_c:
-            sample: str = f_c.read(4096)
-            f_c.seek(0)
-            reader = csv.DictReader(f_c, delimiter=self.csv_reader._detect_csv_delimiter(sample))
-            return list(reader) if reader.fieldnames else []
+    def _build_canonical_names(
+        self, clean_rules: Dict[str, str], source_pairs: List[Tuple[str, str]]
+    ) -> Dict[str, str]:
+        """Associe chaque identifiant/alias normalisé à son nom complet."""
+        canonical: Dict[str, str] = {}
+        for key, alias in clean_rules.items():
+            if "@" not in key and not SharedCoreUtils.normalize_phone_identifier(key):
+                canonical.setdefault(SharedCoreUtils.normalize_compact_text(alias), key)
+        for coord, full_name in source_pairs:
+            norm_c: str = SharedCoreUtils.normalize_identifier(coord)
+            if norm_c and full_name:
+                canonical.setdefault(norm_c, full_name)
+                if coord in clean_rules:
+                    norm_al: str = SharedCoreUtils.normalize_compact_text(
+                        clean_rules[coord]
+                    )
+                    canonical.setdefault(norm_al, full_name)
+        return canonical
 
-    def iter_source_rows_with_pairs(
-        self, file_path: str
-    ) -> List[Tuple[List[str], str, Dict[str, str]]]:
-        """Lit un fichier CSV ou vCard et retourne (coordonnées, identité, extras)."""
-        out: List[Tuple[List[str], str, Dict[str, str]]] = []
-        for row in self._read_raw_source_rows(file_path):
-            coords, emails = [], []
-            for col, val in row.items():
-                if not col or not (val or "").strip():
-                    continue
-                is_ph, is_em = self.csv_reader._is_contact_column(col)
-                if not (is_ph or is_em):
-                    continue
-                for sub in str(val).split(":::"):
-                    norm_v: str = self.csv_reader._normalize_value(sub, is_ph, is_em)
-                    if norm_v:
-                        coords.append(norm_v)
-                        if is_em:
-                            emails.append(norm_v)
-            identity: str = self.csv_reader._extract_full_name(row, emails)
-            if identity:
-                out.append((coords, identity, self.extract_row_extras(row)))
-        return out
+    def _group_rules_by_alias(
+        self,
+        clean_rules: Dict[str, str],
+        canonical_by_norm_id: Dict[str, str],
+    ) -> Dict[str, Dict[str, Any]]:
+        """Regroupe e-mails, téléphones et libellés par alias normalisé."""
+        grouped: Dict[str, Dict[str, Any]] = {}
+        for key, alias in clean_rules.items():
+            norm_alias: str = SharedCoreUtils.normalize_compact_text(alias)
+            if not norm_alias:
+                continue
+            entry = grouped.setdefault(
+                norm_alias,
+                {"alias": alias, "full_name": "", "emails": list(), "phones": list()},
+            )
+            norm_k: str = SharedCoreUtils.normalize_identifier(key)
+            if "@" in key:
+                norm_mail = SharedCoreUtils.normalize_email_alias(
+                    key, lowercase=self.config.lowercase_emails
+                )
+                if norm_mail not in entry["emails"]:
+                    entry["emails"].append(norm_mail)
+                if not entry["full_name"] and norm_k in canonical_by_norm_id:
+                    entry["full_name"] = canonical_by_norm_id[norm_k]
+            elif SharedCoreUtils.normalize_phone_identifier(key):
+                norm_ph = SharedCoreUtils.normalize_phone_identifier(key) or re.sub(
+                    r"\s+", "", key
+                )
+                if norm_ph not in entry["phones"]:
+                    entry["phones"].append(norm_ph)
+                if not entry["full_name"] and norm_k in canonical_by_norm_id:
+                    entry["full_name"] = canonical_by_norm_id[norm_k]
+            elif not entry["full_name"]:
+                entry["full_name"] = key
+        return grouped
+
+    def enrich_record_from_sources(
+        self,
+        record: Dict[str, Any],
+        meta_by_key: Dict[str, Dict[str, str]],
+    ) -> None:
+        """Enrichit une fiche avec les métadonnées riches des sources."""
+        lookup_keys: List[str] = [
+            SharedCoreUtils.normalize_compact_text(str(record.get("full_name") or ""))
+        ] + [
+            SharedCoreUtils.normalize_identifier(str(c))
+            for c in record.get("emails", list()) + record.get("phones", list())
+        ]
+        for lk in lookup_keys:
+            if lk and lk in meta_by_key:
+                SourceRecordsIndex.merge_rich_meta(record, meta_by_key[lk])
+
+    def build_clean_records(self) -> List[Dict[str, Any]]:
+        """Construit les fiches de contacts propres et fusionnées."""
+        clean_rules: Dict[str, str] = self.load_clean_rules()
+        source_pairs, meta_by_key = self._collect_source_index()
+        split_aliases: Set[str] = self._apply_overrides_to_rules(
+            clean_rules, source_pairs
+        )
+        if not clean_rules:
+            return list()
+        canonical_by_norm_id: Dict[str, str] = self._build_canonical_names(
+            clean_rules, source_pairs
+        )
+        grouped: Dict[str, Dict[str, Any]] = self._group_rules_by_alias(
+            clean_rules, canonical_by_norm_id
+        )
+        records: List[Dict[str, Any]] = list()
+        for norm_alias, data in grouped.items():
+            full_name: str = (
+                data["full_name"]
+                or canonical_by_norm_id.get(norm_alias)
+                or data["alias"]
+            )
+            display_name: str = (
+                data["alias"] if norm_alias in split_aliases else full_name
+            )
+            first_name, last_name = self.split_full_name(full_name, data["alias"])
+            rec: Dict[str, Any] = {
+                "first_name": first_name,
+                "last_name": last_name,
+                "full_name": full_name,
+                "display_name": display_name,
+                "alias": data["alias"],
+                "emails": data["emails"],
+                "phones": data["phones"],
+            }
+            self.enrich_record_from_sources(rec, meta_by_key)
+            records.append(rec)
+        records.sort(
+            key=lambda r: SharedCoreUtils.normalize_compact_text(r["full_name"])
+        )
+        return records

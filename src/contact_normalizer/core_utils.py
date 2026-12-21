@@ -3,228 +3,175 @@
 
 """Module core_utils.py."""
 
-import ctypes
 import os
 import re
-import subprocess
 import tempfile
-from typing import List, Optional, Set
+import time
 import unicodedata
+from typing import Set
+from contact_normalizer.power_utils import SystemSleepController
 
 
 class SharedCoreUtils:
     """
-    Fournit les primitives partagées de normalisation Unicode, de téléphones FR/INTL,
-    d'identifiants, d'écriture atomique, de durée et d'inhibition de veille.
+    Fournit les primitives partagées (normalisation d'identifiants et de texte,
+    résolution de chemins, chargement de lexiques et écriture atomique).
     """
 
-    _sleep_process: Optional[subprocess.Popen] = None
+    @staticmethod
+    def prevent_sleep(enable: bool) -> None:
+        """Délègue l'inhibition de mise en veille OS à SystemSleepController."""
+        SystemSleepController.prevent_sleep(enable)
 
     @staticmethod
-    def strip_accents(text: str) -> str:
-        """Supprime les signes diacritiques d'une chaîne Unicode (NFKD)."""
-        decomposed_text: str = unicodedata.normalize("NFKD", text)
-        base_characters: List[str] = []
-        for character in decomposed_text:
-            if not unicodedata.combining(character):
-                base_characters.append(character)
-        return "".join(base_characters)
-
-    @classmethod
-    def normalize_word(cls, word: str) -> str:
-        """Normalise un mot en minuscules sans accents ni ponctuation périphérique."""
-        no_acc: str = cls.strip_accents(word.strip().lower())
-        return re.sub(r"^[^\w]+|[^\w]+$", "", no_acc)
-
-    @classmethod
-    def normalize_token(cls, token: str) -> str:
-        """Alias vers normalize_word pour la normalisation de jetons individuels."""
-        return cls.normalize_word(token)
-
-    @classmethod
-    def normalize_compact_text(cls, text: str) -> str:
-        """Normalise une expression en minuscules sans accents avec espaces simples."""
-        no_acc: str = cls.strip_accents(text.strip().lower())
-        cleaned: str = re.sub(r"[^\w\s'-]+", " ", no_acc)
-        return re.sub(r"\s+", " ", cleaned).strip()
+    def resolve_config_path(raw_path: str, base_dir: str) -> str:
+        """Résout un chemin absolu ou relatif par rapport à base_dir."""
+        cleaned: str = raw_path.strip()
+        if os.path.isabs(cleaned):
+            return os.path.normpath(cleaned)
+        return os.path.normpath(os.path.join(base_dir, cleaned))
 
     @staticmethod
-    def normalize_fr_phone(raw_val: str) -> str:
-        """Normalise un numéro français au format canonique '0XXXXXXXXX'."""
-        digits: str = re.sub(r"[\s.\-()]+", "", raw_val.strip())
-        if digits.startswith("+33") and len(digits) == 12 and digits[3:].isdigit():
-            return "0" + digits[3:]
-        if digits.startswith("0033") and len(digits) == 13 and digits[4:].isdigit():
-            return "0" + digits[4:]
-        if digits.startswith("0") and len(digits) == 10 and digits.isdigit():
+    def normalize_phone_identifier(raw_text: str) -> str:
+        """Normalise un téléphone français (+33 / 0033 -> 0)."""
+        digits: str = re.sub(r"[\s.\-()]+", "", raw_text.strip())
+        if re.match(r"^(?:\+33|0033)[1-9]\d{8}$", digits):
+            return "0" + digits[-9:]
+        if re.match(r"^0[1-9]\d{8}$", digits):
             return digits
         return ""
+
     @classmethod
-    def normalize_phone_identifier(cls, raw_val: str) -> str:
-        """Normalise un téléphone FR ('0XXXXXXXXX') ou international ('+XXXXXXXX...')."""
-        fr_phone: str = cls.normalize_fr_phone(raw_val)
-        if fr_phone:
-            return fr_phone
-        compact: str = re.sub(r"[\s.\-()]+", "", raw_val.strip())
-        if compact.startswith("00") and len(compact) >= 9 and compact[2:].isdigit():
-            return "+" + compact[2:]
-        if compact.startswith("+") and len(compact) >= 8 and compact[1:].isdigit():
-            return compact
-        return ""
+    def normalize_fr_phone(cls, raw_text: str) -> str:
+        """Alias rétrocompatible vers normalize_phone_identifier."""
+        return cls.normalize_phone_identifier(raw_text)
 
     @staticmethod
-    def normalize_email_alias(raw_email: str, lowercase: bool = True) -> str:
-        """Normalise une adresse e-mail et supprime les suffixes +alias."""
-        cleaned: str = raw_email.strip()
+    def normalize_email_alias(email: str, lowercase: bool = True) -> str:
+        """Supprime l'extension d'alias '+...' dans une adresse e-mail."""
+        cleaned: str = email.strip()
         if lowercase:
             cleaned = cleaned.lower()
         if "@" not in cleaned:
             return cleaned
-        return re.sub(r"\+[^@]+(?=@)", "", cleaned).strip()
+        local_part, domain_part = cleaned.rsplit("@", 1)
+        if "+" in local_part:
+            local_part = local_part.split("+", 1)[0]
+        return f"{local_part}@{domain_part}"
 
     @classmethod
-    def normalize_identifier(cls, raw_val: str) -> str:
-        """Normalise un e-mail (sans +alias) ou un numéro de téléphone FR/INTL."""
-        cleaned: str = raw_val.strip()
+    def normalize_identifier(cls, raw_text: str) -> str:
+        """Normalise un identifiant (e-mail en minuscules ou téléphone FR)."""
+        cleaned: str = raw_text.strip()
         if not cleaned:
             return ""
         if "@" in cleaned:
             return cls.normalize_email_alias(cleaned, lowercase=True)
-        norm_phone: str = cls.normalize_phone_identifier(cleaned)
-        return norm_phone if norm_phone else cleaned.lower()
+        phone_norm: str = cls.normalize_phone_identifier(cleaned)
+        return phone_norm if phone_norm else cleaned.lower()
 
     @staticmethod
-    def resolve_config_path(config_arg: str, root_dir: str) -> str:
-        """Résout le chemin vers config.ini par rapport à la racine si relatif."""
-        if os.path.isabs(config_arg):
-            return os.path.normpath(config_arg)
-        if os.path.exists(config_arg):
-            return os.path.abspath(config_arg)
-        return os.path.normpath(os.path.join(root_dir, config_arg))
+    def normalize_compact_text(text: str) -> str:
+        """Supprime les accents, espaces superflus et met en minuscules."""
+        nfkd: str = unicodedata.normalize("NFKD", text.strip().lower())
+        without_accents: str = "".join(
+            ch for ch in nfkd if not unicodedata.combining(ch)
+        )
+        return re.sub(r"\s+", " ", without_accents).strip()
 
-    @classmethod
-    def load_words_set(cls, file_path: str) -> Set[str]:
-        """Charge un fichier dictionnaire ligne par ligne en un ensemble normalisé."""
-        items: Set[str] = set()
+    @staticmethod
+    def normalize_token(text: str) -> str:
+        """Normalise un mot-clé ou prénom (minuscules, sans accents)."""
+        nfkd: str = unicodedata.normalize("NFKD", text.strip().lower())
+        return "".join(ch for ch in nfkd if not unicodedata.combining(ch)).strip()
+
+    @staticmethod
+    def normalize_word(word: str) -> str:
+        """Normalise un mot ou nom de famille (minuscules, sans accents)."""
+        nfkd: str = unicodedata.normalize("NFKD", word.strip().lower())
+        without_accents: str = "".join(
+            ch for ch in nfkd if not unicodedata.combining(ch)
+        )
+        return re.sub(r"[^a-z0-9'\-]", "", without_accents)
+
+    @staticmethod
+    def load_words_set(file_path: str) -> Set[str]:
+        """Charge un lexique texte normalisé (commentaires # ignorés)."""
+        words: Set[str] = set()
         if not file_path or not os.path.exists(file_path):
-            return items
-        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            return words
+        with open(file_path, mode="r", encoding="utf-8") as f:
             for raw_line in f:
                 line: str = raw_line.strip()
                 if not line or line.startswith("#"):
                     continue
-                norm: str = cls.normalize_compact_text(line)
+                norm: str = SharedCoreUtils.normalize_word(line)
                 if norm:
-                    items.add(norm)
-        return items
+                    words.add(norm)
+        return words
 
     @classmethod
     def load_first_names_set(cls, file_path: str) -> Set[str]:
-        """Charge le référentiel des prénoms en un ensemble normalisé."""
+        """Charge l'ensemble normalisé des prénoms depuis un fichier texte."""
         return cls.load_words_set(file_path)
 
-    @classmethod
-    def load_locations_set(cls, file_path: str) -> Set[str]:
-        """Charge un fichier de communes/lieux et retourne un ensemble normalisé."""
-        return cls.load_words_set(file_path)
+    @staticmethod
+    def load_locations_set(file_path: str) -> Set[str]:
+        """Charge la liste des lieux géographiques à masquer."""
+        locations: Set[str] = set()
+        if not file_path or not os.path.exists(file_path):
+            return locations
+        with open(file_path, mode="r", encoding="utf-8") as f:
+            for raw_line in f:
+                line: str = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                locations.add(line.lower())
+        return locations
+
+    @staticmethod
+    def format_duration(seconds: float) -> str:
+        """Formate une durée en secondes sous forme lisible."""
+        if seconds < 60:
+            return f"{seconds:.1f}s"
+        total_sec: int = int(round(seconds))
+        hours, rem = divmod(total_sec, 3600)
+        minutes, secs = divmod(rem, 60)
+        if hours > 0:
+            return f"{hours} h {minutes:02d} min {secs}s"
+        return f"{minutes} min {secs}s"
+
     @staticmethod
     def atomic_write_text(
         target_path: str, content: str, encoding: str = "utf-8"
     ) -> None:
-        """Écrit un fichier texte de façon atomique avec tolérance aux verrous Windows."""
-        import stat
-        import time
-
+        """Écrit un fichier texte de façon atomique via fichier temporaire."""
         parent_dir: str = os.path.dirname(os.path.abspath(target_path))
-        os.makedirs(parent_dir, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(
-            dir=parent_dir, prefix=".tmp_shared_", suffix=".txt"
+        if parent_dir:
+            os.makedirs(parent_dir, exist_ok=True)
+        fd, temp_path = tempfile.mkstemp(
+            dir=parent_dir or None, prefix=".tmp_", suffix=".txt"
         )
         try:
-            with os.fdopen(fd, "w", encoding=encoding, newline="\n") as f_out:
-                f_out.write(content)
+            with os.fdopen(fd, mode="w", encoding=encoding, newline="") as tmp_f:
+                tmp_f.write(content)
             for attempt in range(5):
                 try:
-                    os.replace(tmp_path, target_path)
+                    os.replace(temp_path, target_path)
                     return
                 except PermissionError:
-                    if os.path.exists(target_path):
-                        try:
-                            os.chmod(target_path, stat.S_IWRITE)
-                        except OSError:
-                            pass
-                    if attempt < 4:
-                        time.sleep(0.05 * (attempt + 1))
-            with open(target_path, "w", encoding=encoding, newline="\n") as f_direct:
-                f_direct.write(content)
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
+                    if attempt == 4:
+                        with open(
+                            target_path, mode="w", encoding=encoding, newline=""
+                        ) as fallback_f:
+                            fallback_f.write(content)
+                        os.remove(temp_path)
+                        return
+                    time.sleep(0.1 * (attempt + 1))
         except Exception:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
+            if os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except OSError:
+                    pass
             raise
-
-    @staticmethod
-    def format_duration(seconds: float) -> str:
-        """Formate une durée en secondes sous forme lisible (ex: '1 h 05 min 12s')."""
-        total: float = max(0.0, seconds)
-        if total < 60.0:
-            return f"{total:.1f}s"
-        mins: int = int(total // 60)
-        rem_sec: int = int(round(total % 60.0))
-        if rem_sec == 60:
-            mins += 1
-            rem_sec = 0
-        if mins < 60:
-            return f"{mins} min {rem_sec}s"
-        hours: int = mins // 60
-        rem_min: int = mins % 60
-        return f"{hours} h {rem_min:02d} min {rem_sec}s"
-
-    @staticmethod
-    def _prevent_sleep_windows(enable: bool) -> None:
-        """Active ou désactive le maintien éveillé sous Windows."""
-        es_continuous: int = 0x80000000
-        es_system_required: int = 0x00000001
-        es_awaymode_required: int = 0x00000040
-        raw_flags: int = (
-            (es_continuous | es_system_required | es_awaymode_required)
-            if enable
-            else es_continuous
-        )
-        try:
-            ctypes.windll.kernel32.SetThreadExecutionState(  # type: ignore[attr-defined]
-                ctypes.c_uint(raw_flags)
-            )
-        except Exception:
-            pass
-
-    @classmethod
-    def prevent_sleep(cls, enable: bool = True) -> None:
-        """Empêche ou réautorise la mise en veille du système (Windows et Linux)."""
-        if os.name == "nt":
-            cls._prevent_sleep_windows(enable)
-            return
-        if enable:
-            if cls._sleep_process is not None:
-                return
-            try:
-                cls._sleep_process = subprocess.Popen(
-                    [
-                        "systemd-inhibit", "--what=idle:sleep",
-                        "--who=watch_clipboard",
-                        "--why=Anonymisation documentaire en cours",
-                        "sleep", "infinity",
-                    ],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-            except Exception:
-                cls._sleep_process = None
-        elif cls._sleep_process is not None:
-            try:
-                cls._sleep_process.terminate()
-                cls._sleep_process.wait(timeout=2.0)
-            except Exception:
-                pass
-            cls._sleep_process = None

@@ -1,42 +1,54 @@
-# Commandes pip à exécuter : Aucune dépendance externe requise (bibliothèque standard uniquement)
-
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Utilisateur_A
 
 """Module output_writer.py."""
 
-from typing import List, Tuple
-from contact_normalizer.core_utils import SharedCoreUtils
+import re
+from typing import Dict, List, Tuple
 from contact_normalizer.config_manager import ContactsConfig
+from contact_normalizer.core_utils import SharedCoreUtils
 
 
 class ContactsOutputWriter:
     """
-    Écrit de manière atomique les correspondances (coordonnée = prénom nom)
-    dans le fichier texte de sortie.
+    Fusionne les doublons de coordonnées en conservant l'ordre d'apparition et
+    écrit le fichier final d'indexation de façon atomique.
     """
 
     def __init__(self, config: ContactsConfig) -> None:
-        """
-        Initialise le rédacteur avec la configuration du projet.
-
-        :param config: Instance de ContactsConfig contenant le chemin et le séparateur.
-        """
+        """Initialise le rédacteur avec la configuration active."""
         self.config: ContactsConfig = config
 
-    def write_entries(self, entries: List[Tuple[str, str]]) -> None:
-        """
-        Écrit chaque paire (coordonnée, nom) sur une ligne distincte du fichier cible
-        via l'écriture atomique partagée.
+    def write(self, records: List[Tuple[str, str]]) -> int:
+        """Agrège les noms par coordonnée normalisée et écrit output_file."""
+        ordered_keys: List[str] = []
+        display_contact_by_key: Dict[str, str] = {}
+        names_by_key: Dict[str, List[str]] = {}
 
-        :param entries: Liste complète des tuples (coordonnée, prénom nom) à enregistrer.
-        """
-        lines: List[str] = [
-            f"{contact_value}{self.config.separator}{full_name}\n"
-            for contact_value, full_name in entries
+        for contact, full_name in records:
+            norm_key: str = SharedCoreUtils.normalize_identifier(contact)
+            if not norm_key:
+                continue
+
+            if norm_key not in names_by_key:
+                ordered_keys.append(norm_key)
+                display_contact: str = (
+                    re.sub(r"\s+", "", contact.strip())
+                    if self.config.clean_phone_spaces and "@" not in contact
+                    else contact.strip()
+                )
+                display_contact_by_key[norm_key] = display_contact
+                names_by_key[norm_key] = [full_name]
+            elif full_name not in names_by_key[norm_key]:
+                names_by_key[norm_key].append(full_name)
+
+        joiner: str = f" {self.config.merge_separator} "
+        output_lines: List[str] = [
+            f"{display_contact_by_key[key]}{self.config.separator}"
+            f"{joiner.join(names_by_key[key])}\n"
+            for key in ordered_keys
         ]
         SharedCoreUtils.atomic_write_text(
-            target_path=self.config.output_file,
-            content="".join(lines),
-            encoding="utf-8",
+            self.config.output_file, "".join(output_lines), encoding="utf-8"
         )
+        return len(output_lines)

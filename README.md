@@ -81,7 +81,7 @@ Deux fichiers prêts à importer sont générés :
 
 - `data/prenoms.txt` : prénoms connus (permet de distinguer personnes physiques et sociétés).
 - `data/villes_masquees.txt` : communes supplémentaires à abréger (en plus des départements,
-  régions et grandes villes françaises intégrés dans `geo_data.py`).
+  régions et grandes villes françaises intégrés dans `geo_catalog_data.py et geo_cities_data.py`).
 - `data/collisions_noms.txt` : noms de famille homonymes d'adjectifs/noms communs
   (ex. `grand`, `blanc`) à ne pas exporter dans `contact_surnames.txt`.
 - `data/mots_exclus.txt` : termes génériques à ignorer lors de l'extraction de noms.

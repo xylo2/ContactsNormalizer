@@ -4,137 +4,108 @@
 """Module geo_text_utils.py."""
 
 import re
-from typing import List, Optional, Set
-from contact_normalizer.core_utils import SharedCoreUtils
+from typing import List, Set
+from contact_normalizer.geo_data import FrenchGeoCatalog
 
 
 class GeoTextUtils:
     """
-    Utilitaires de suppression des suffixes de fournisseurs de messagerie
-    et d'abréviation des mentions géographiques dans les libellés.
+    Fournit le filtrage des suffixes de fournisseurs de messagerie et
+    l'abréviation des mentions géographiques (villes, départements, régions).
     """
 
     @staticmethod
-    def strip_provider_suffix(name: str, ignored_domains: Set[str]) -> str:
-        """
-        Supprime un suffixe final de fournisseur de messagerie (ex: ' - Gmail', ' (Yahoo)')
-        lorsqu'il correspond à l'un des domaines ignorés configurés.
-        """
-        cleaned: str = name.strip()
-        if not cleaned or not ignored_domains:
-            return cleaned
-
-        sep_match: Optional[re.Match[str]] = re.match(
-            r"^(.*?)\s*(?:-|/|–|—)\s*([^\s\-/]+)$", cleaned
-        )
-        if sep_match:
-            prefix_part: str = sep_match.group(1).strip()
-            suffix_token: str = sep_match.group(2).strip().lower()
-            suffix_root: str = next(iter(suffix_token.split(".", 1)), "")
-            if prefix_part and (
-                suffix_token in ignored_domains or suffix_root in ignored_domains
-            ):
-                return prefix_part
-
-        paren_match: Optional[re.Match[str]] = re.match(
-            r"^(.*?)\s*\(([^)]+)\)$", cleaned
-        )
-        if paren_match:
-            prefix_part = paren_match.group(1).strip()
-            paren_token: str = paren_match.group(2).strip().lower()
-            paren_root: str = next(iter(paren_token.split(".", 1)), "")
-            if prefix_part and (
-                paren_token in ignored_domains or paren_root in ignored_domains
-            ):
-                return prefix_part
-
-        return cleaned
-
-    @staticmethod
-    def abbreviate_geo_label(location_text: str) -> str:
-        """Remplace un nom géographique par sa première lettre majuscule suivie d'un point."""
-        for character in location_text.strip():
-            if character.isalpha():
-                return f"{character.upper()}."
-        return ""
-    @classmethod
-    def abbreviate_hyphenated_word(
-        cls, word: str, excluded_locations_norm: Set[str]
-    ) -> str:
-        """Abrège tout sous-segment géographique à l'intérieur d'un mot composé avec tiret."""
-        if "-" not in word:
-            return word
-        parts: List[str] = word.split("-")
-        replaced: bool = False
-        new_parts: List[str] = []
-        for part in parts:
-            if part and SharedCoreUtils.normalize_compact_text(part) in excluded_locations_norm:
-                abbr: str = cls.abbreviate_geo_label(part)
-                new_parts.append(abbr if abbr else part)
-                replaced = True
-            else:
-                new_parts.append(part)
-        return "-".join(new_parts) if replaced else word
+    def _normalize_geo_token(text: str) -> str:
+        """Normalise un mot ou groupe de mots pour comparaison géographique."""
+        stripped: str = text.strip("()[]{}.,;:!?\"' ")
+        return FrenchGeoCatalog.normalize_geo_token(stripped)
 
     @classmethod
-    def _strip_trailing_geo_markers(
-        cls, text: str, excluded_locations_norm: Set[str]
-    ) -> str:
-        """Abrège les mentions géographiques finales entre parenthèses ou après séparateur."""
-        cleaned: str = text
-        paren_match: Optional[re.Match[str]] = re.match(
-            r"^(.*?)\s*\(([^)]+)\)$", cleaned
-        )
-        if paren_match:
-            prefix_part: str = paren_match.group(1).strip()
-            inside_paren: str = paren_match.group(2).strip()
-            if (
-                prefix_part
-                and SharedCoreUtils.normalize_compact_text(inside_paren)
-                in excluded_locations_norm
-            ):
-                cleaned = f"{prefix_part} {cls.abbreviate_geo_label(inside_paren)}".strip()
+    def strip_provider_suffix(cls, name: str, ignored_domains: Set[str]) -> str:
+        """Supprime un suffixe final de fournisseur de messagerie configuré."""
+        tokens: List[str] = [t for t in name.strip().split() if t]
+        if len(tokens) < 2:
+            return name.strip()
+        last_norm: str = cls._normalize_geo_token(tokens[-1])
+        if last_norm in ignored_domains:
+            return " ".join(tokens[:-1]).strip()
+        return name.strip()
 
-        sep_match: Optional[re.Match[str]] = re.match(
-            r"^(.*?)\s*(?:-|/|–|—|,)\s*(.+)$", cleaned
-        )
-        if sep_match:
-            prefix_part = sep_match.group(1).strip()
-            tail_part: str = sep_match.group(2).strip()
-            if (
-                prefix_part
-                and SharedCoreUtils.normalize_compact_text(tail_part)
-                in excluded_locations_norm
-            ):
-                cleaned = f"{prefix_part} {cls.abbreviate_geo_label(tail_part)}".strip()
-        return cleaned
+    @classmethod
+    def _abbreviate_single_token(
+        cls, token: str, excluded_locations_norm: Set[str]
+    ) -> str:
+        """Abrège un jeton (éventuellement entre parenthèses ou composé)."""
+        m_wrap = re.match(r"^([(\[\{]*)(.*?)([)\]\}\.,;:!?]*)$", token)
+        prefix: str = m_wrap.group(1) if m_wrap else ""
+        core: str = m_wrap.group(2) if m_wrap else token
+        suffix: str = m_wrap.group(3) if m_wrap else ""
+
+        if "-" in core:
+            parts: List[str] = core.split("-")
+            new_parts: List[str] = []
+            changed: bool = False
+            for part in parts:
+                if (
+                    len(part) >= 3
+                    and cls._normalize_geo_token(part) in excluded_locations_norm
+                ):
+                    first_c: str = next((c for c in part if c.isalpha()), "")
+                    new_parts.append(f"{first_c.upper()}." if first_c else part)
+                    changed = True
+                else:
+                    new_parts.append(part)
+            if changed:
+                return f"{prefix}{'-'.join(new_parts)}{suffix}"
+            return token
+
+        if cls._normalize_geo_token(core) in excluded_locations_norm:
+            first_c = next((c for c in core if c.isalpha()), "")
+            if first_c:
+                if prefix == "(" and suffix.startswith(")"):
+                    return f"{first_c.upper()}.{suffix[1:]}"
+                return f"{prefix}{first_c.upper()}.{suffix}"
+        return token
 
     @classmethod
     def abbreviate_locations_in_text(
         cls, text: str, excluded_locations_norm: Set[str]
     ) -> str:
-        """Remplace toute mention d'un lieu géographique configuré par son initiale."""
+        """Remplace toute mention d'un lieu géographique par son initiale."""
         cleaned: str = text.strip()
         if not cleaned or not excluded_locations_norm:
             return cleaned
-        cleaned = cls._strip_trailing_geo_markers(cleaned, excluded_locations_norm)
+
+        if cls._normalize_geo_token(cleaned) in excluded_locations_norm:
+            first_alpha: str = next((c for c in cleaned if c.isalpha()), "")
+            return f"{first_alpha.upper()}." if first_alpha else cleaned
+
         words: List[str] = cleaned.split()
+        result_words: List[str] = []
         idx: int = 0
-        output_tokens: List[str] = []
-        while idx < len(words):
-            matched: bool = False
-            for span in range(min(len(words) - idx, 4), 0, -1):
-                candidate: str = " ".join(words[idx : idx + span])
-                if SharedCoreUtils.normalize_compact_text(candidate) in excluded_locations_norm:
-                    abbr: str = cls.abbreviate_geo_label(candidate)
-                    if abbr:
-                        output_tokens.append(abbr)
-                    idx += span
-                    matched = True
+        total: int = len(words)
+
+        while idx < total:
+            matched_len: int = 0
+            for span in range(min(4, total - idx), 1, -1):
+                candidate_phrase: str = " ".join(words[idx : idx + span])
+                if (
+                    cls._normalize_geo_token(candidate_phrase)
+                    in excluded_locations_norm
+                ):
+                    matched_len = span
                     break
-            if not matched:
-                output_tokens.append(
-                    cls.abbreviate_hyphenated_word(words[idx], excluded_locations_norm)
-                )
-                idx += 1
-        return " ".join(output_tokens)
+
+            if matched_len > 0:
+                first_char: str = next((c for c in words[idx] if c.isalpha()), "")
+                if first_char:
+                    result_words.append(f"{first_char.upper()}.")
+                idx += matched_len
+                continue
+
+            result_words.append(
+                cls._abbreviate_single_token(words[idx], excluded_locations_norm)
+            )
+            idx += 1
+
+        return " ".join(result_words)

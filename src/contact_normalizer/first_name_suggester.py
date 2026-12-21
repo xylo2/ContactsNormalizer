@@ -7,8 +7,13 @@ import csv
 import os
 import re
 from typing import Dict, FrozenSet, List, Set, Tuple
-from contact_normalizer.core_utils import SharedCoreUtils
 from contact_normalizer.config_manager import ContactsConfig
+from contact_normalizer.core_utils import SharedCoreUtils
+from contact_normalizer.csv_reader import GoogleContactsReader
+from contact_normalizer.first_name_stopwords import (
+    NON_FIRST_NAME_STOPWORDS,
+    PSEUDO_SUBSTRINGS,
+)
 from contact_normalizer.text_utils import ContactTextUtils
 
 
@@ -25,57 +30,19 @@ class MissingFirstNamesSuggester:
         "prénom",
         "prenom",
     )
-
-    NON_FIRST_NAME_STOPWORDS: FrozenSet[str] = frozenset({
-        "accueil", "action", "adjoints", "admin", "agence", "association", "asso",
-        "atelier", "ateliers", "atout", "aux", "avis", "banque", "beau", "bio",
-        "boulangerie", "box", "brasserie", "bureau", "cabinet", "caisse", "cake",
-        "carnet", "casting", "center", "centre", "chateau", "chaton", "chef",
-        "chez", "chou", "clinique", "club", "cocotte", "college", "comite",
-        "compagnie", "confidences", "conseil", "contact", "cook", "cooking",
-        "copines", "couleurs", "creche", "croc", "cuisine", "cupcakes", "dans",
-        "delice", "delices", "delicious", "dev", "direction", "docteur",
-        "douceurs", "dr", "duty", "ebay", "ecole", "entreprise", "epices",
-        "epicurien", "equilibre", "equipe", "espace", "et", "etre", "ets",
-        "experts", "famille", "fantaisies", "fantasy", "fete", "fondation",
-        "forme", "fugue", "garage", "groupe", "hello", "home", "hopital",
-        "hotel", "huiles", "human", "imagerie", "info", "institut", "kitchen",
-        "laboratoire", "le", "la", "les", "libellule", "liberty", "long", "love",
-        "lycee", "macarons", "madame", "mail", "maitre", "mairie", "maison",
-        "maman", "marketplace", "me", "meilleurs", "mets", "midi", "miss", "mme",
-        "mlle", "moi", "monsieur", "mr", "musaraigne", "mutuelle", "noisette",
-        "noreply", "office", "olives", "organisation", "orne", "parents", "paris",
-        "partenaire", "partout", "parts", "pas", "passiflore", "pepper", "pere",
-        "petite", "pharmacie", "photo", "pitchoune", "plate", "plateforme",
-        "pole", "popote", "praline", "prefecture", "presse", "pr", "princesse",
-        "prix", "professeur", "quicky", "recette", "recettes", "red", "restaurant",
-        "rillette", "roll", "sarl", "sas", "sec", "secretariat", "selection",
-        "service", "services", "societe", "specialiste", "specialites", "stage",
-        "studio", "succursale", "sucre", "sud", "sunny", "sweet", "syndicat",
-        "tambouille", "tasty", "tea", "team", "testeuse", "tests", "traiteur",
-        "tribunal", "union", "universite", "urssaf", "ville", "vod", "votre",
-    })
-    PSEUDO_SUBSTRINGS: Tuple[str, ...] = (
-        "cook", "blog", "miam", "delice", "recette", "gourmand", "cuisine",
-        "choco", "cake", "food", "box", "shop", "store", "presse", "mail",
-        "market", "amazon", "papille", "patiss", "sucre", "gateau", "popote",
-        "assiette", "fourneau", "marmite", "casserole", "tablier", "cocotte",
-    )
+    NON_FIRST_NAME_STOPWORDS: FrozenSet[str] = NON_FIRST_NAME_STOPWORDS
+    PSEUDO_SUBSTRINGS: Tuple[str, ...] = PSEUDO_SUBSTRINGS
 
     def __init__(self, config: ContactsConfig) -> None:
         """Initialise le détecteur avec le référentiel des prénoms connus."""
         self.config: ContactsConfig = config
         self.known_first_names: Set[str] = {
-            SharedCoreUtils.normalize_token(fn.replace("\u00a0", " ").replace("\ufeff", ""))
+            SharedCoreUtils.normalize_token(
+                fn.replace("\u00a0", " ").replace("\ufeff", "")
+            )
             for fn in SharedCoreUtils.load_first_names_set(config.first_names_file)
             if fn.strip()
         }
-
-    @staticmethod
-    def _detect_delimiter(sample: str) -> str:
-        """Détecte automatiquement le séparateur CSV (',' ou ';')."""
-        first_line: str = next(iter(sample.splitlines()), "")
-        return ";" if first_line.count(";") > first_line.count(",") else ","
 
     def _is_organization_marker(self, token: str) -> bool:
         """Indique si un mot signale une enseigne, société ou administration."""
@@ -91,8 +58,19 @@ class MissingFirstNamesSuggester:
 
     def _is_valid_first_name_candidate(self, raw_token: str) -> bool:
         """Vérifie qu'un jeton est un prénom plausible et non un pseudo de blog."""
-        cleaned: str = raw_token.replace("\u00a0", " ").replace("\ufeff", "").strip().strip('"').strip()
-        if len(cleaned) < 3 or len(cleaned) > 13 or cleaned.endswith(".") or cleaned.isupper():
+        cleaned: str = (
+            raw_token.replace("\u00a0", " ")
+            .replace("\ufeff", "")
+            .strip()
+            .strip('"')
+            .strip()
+        )
+        if (
+            len(cleaned) < 3
+            or len(cleaned) > 13
+            or cleaned.endswith(".")
+            or cleaned.isupper()
+        ):
             return False
         if any(ch.isdigit() for ch in cleaned):
             return False
@@ -116,10 +94,11 @@ class MissingFirstNamesSuggester:
         ):
             return False
         return True
+
     def _extract_candidates_from_row(
         self, row: Dict[str, str], target_cols: List[str]
     ) -> List[str]:
-        """Extrait les prénoms candidats depuis une ligne CSV/vCard en ignorant les organisations."""
+        """Extrait les prénoms candidats en ignorant les organisations."""
         candidates: List[str] = []
         raw_last: str = (
             row.get("Last Name")
@@ -149,14 +128,19 @@ class MissingFirstNamesSuggester:
         self, contact_path: str, discovered_by_norm: Dict[str, str]
     ) -> None:
         """Analyse un fichier CSV unique et ajoute les prénoms inédits trouvés."""
-        with open(contact_path, mode="r", encoding=self.config.encoding, newline="") as f_csv:
+        with open(
+            contact_path, mode="r", encoding=self.config.encoding, newline=""
+        ) as f_csv:
             sample: str = f_csv.read(4096)
             f_csv.seek(0)
-            reader: csv.DictReader = csv.DictReader(f_csv, delimiter=self._detect_delimiter(sample))
+            reader: csv.DictReader = csv.DictReader(
+                f_csv, delimiter=GoogleContactsReader.detect_csv_delimiter(sample)
+            )
             if not reader.fieldnames:
                 return
             target_cols: List[str] = [
-                col for col in reader.fieldnames
+                col
+                for col in reader.fieldnames
                 if col and col.strip().lower() in self.FIRST_NAME_COLUMNS
             ]
             if not target_cols:
@@ -164,11 +148,14 @@ class MissingFirstNamesSuggester:
             for row in reader:
                 for cand in self._extract_candidates_from_row(row, target_cols):
                     norm_key: str = SharedCoreUtils.normalize_token(cand)
-                    if norm_key not in self.known_first_names and norm_key not in discovered_by_norm:
+                    if (
+                        norm_key not in self.known_first_names
+                        and norm_key not in discovered_by_norm
+                    ):
                         discovered_by_norm[norm_key] = cand
 
     def collect_missing_first_names(self, csv_files: List[str]) -> List[str]:
-        """Parcourt tous les fichiers CSV et vCard (.vcf) fournis et retourne les prénoms inédits."""
+        """Parcourt les fichiers CSV et vCard (.vcf) et retourne les prénoms."""
         from contact_normalizer.vcard_reader import VCardContactsReader
 
         vcf_reader = VCardContactsReader(config=self.config)
@@ -180,14 +167,17 @@ class MissingFirstNamesSuggester:
                 for row in vcf_reader.parse_file_rows(contact_path):
                     for cand in self._extract_candidates_from_row(row, ["First Name"]):
                         norm_key: str = SharedCoreUtils.normalize_token(cand)
-                        if norm_key not in self.known_first_names and norm_key not in discovered_by_norm:
+                        if (
+                            norm_key not in self.known_first_names
+                            and norm_key not in discovered_by_norm
+                        ):
                             discovered_by_norm[norm_key] = cand
             else:
                 self._collect_from_csv_file(contact_path, discovered_by_norm)
         return [discovered_by_norm[k] for k in sorted(discovered_by_norm.keys())]
 
     def generate_suggestions_file(self, csv_files: List[str]) -> int:
-        """Génère le fichier suggested_first_names.txt ou le supprime s'il est vide."""
+        """Génère suggested_first_names.txt ou le supprime s'il est vide."""
         suggestions: List[str] = self.collect_missing_first_names(csv_files)
         out_path: str = self.config.suggested_first_names_file
 
@@ -201,7 +191,7 @@ class MissingFirstNamesSuggester:
 
         header_lines: List[str] = [
             "# PRÉNOMS DÉTECTÉS DANS LES CONTACTS ABSENTS DE prenoms.txt\n",
-            "# Vérifiez cette liste et copiez les prénoms valides dans prenoms.txt :\n\n",
+            "# Vérifiez et copiez les prénoms valides dans prenoms.txt :\n\n",
         ]
         body_lines: List[str] = [f"{name}\n" for name in suggestions]
         SharedCoreUtils.atomic_write_text(

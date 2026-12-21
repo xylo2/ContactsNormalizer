@@ -4,116 +4,185 @@
 """Module email_identity_parser.py."""
 
 import re
-from typing import Callable, List, Optional, Set, Tuple
-from contact_normalizer.text_utils import ContactTextUtils
+from typing import Dict, List, Optional, Set, Tuple
+from contact_normalizer.core_utils import SharedCoreUtils
 
 
 class EmailIdentityParser:
     """
-    Déduit un prénom et un nom de famille à partir d'adresses e-mail
-    nominatives ('prenom.nom', 'surnom.nom' ou 'prenomnom').
+    Déduit une identité 'Prénom Nom' à partir du préfixe d'une adresse e-mail
+    lorsque les champs de nom du carnet de contacts sont absents ou représentent
+    une société.
     """
 
-    def __init__(
-        self,
-        frequent_first_names: Set[str],
-        common_nicknames: Set[str],
-        normalize_fn: Callable[[str], str],
-        capitalize_fn: Callable[[str], str],
-        resolve_first_fn: Callable[[str], Optional[str]],
-    ) -> None:
-        """Initialise l'analyseur d'identités e-mail avec les référentiels."""
-        self.frequent_first_names: Set[str] = frequent_first_names
-        self.common_nicknames: Set[str] = common_nicknames
-        self._normalize = normalize_fn
-        self._capitalize = capitalize_fn
-        self._resolve_first = resolve_first_fn
+    GENERIC_EMAIL_PREFIXES: Set[str] = {
+        "contact",
+        "info",
+        "admin",
+        "support",
+        "accueil",
+        "secretariat",
+        "direction",
+        "commercial",
+        "service",
+        "bonjour",
+        "hello",
+        "communication",
+        "comptabilite",
+        "facturation",
+        "rh",
+        "recrutement",
+        "presse",
+        "webmaster",
+        "noreply",
+        "no-reply",
+    }
 
-    def _split_glued_local_email(
-        self, local_part: str, all_known: Set[str], sorted_names: List[str]
-    ) -> Optional[Tuple[str, str]]:
-        """Sépare une partie locale collée ('valmontcamille') en (Prénom, Nom)."""
-        if any(ch.isdigit() for ch in local_part):
-            return None
-        norm_local: str = self._normalize(local_part)
-        if norm_local in all_known:
-            return None
-        for fname in sorted_names:
-            if not (len(fname) >= 4) or not (len(norm_local) >= len(fname) + 3):
-                continue
-            if norm_local.endswith(fname):
-                raw_last: str = local_part[: len(local_part) - len(fname)]
-                disp: str = self._resolve_first(fname) or self._capitalize(fname)
-                return disp, self._capitalize(raw_last)
-            if norm_local.startswith(fname):
-                raw_last = local_part[len(fname) :]
-                disp = self._resolve_first(fname) or self._capitalize(fname)
-                return disp, self._capitalize(raw_last)
-        return None
-    def extract_identity_from_email(
-        self, emails: List[str]
-    ) -> Optional[Tuple[str, str]]:
-        """Cherche une adresse nominative contenant un prénom fréquent ou diminutif."""
-        if not self.frequent_first_names and not self.common_nicknames:
-            return None
-        all_known: Set[str] = set(self.frequent_first_names) | set(self.common_nicknames)
-        sorted_names: List[str] = sorted(all_known, key=len, reverse=True)
-        for email in emails:
-            canonical: str = ContactTextUtils.normalize_email_alias(email)
-            if "@" not in canonical:
-                continue
-            local_part: str = canonical.rsplit("@", 1)[0].strip()
-            tokens: List[str] = [t for t in re.split(r"[\.\-_]+", local_part) if t]
-            if len(tokens) == 2 and not any(ch.isdigit() for ch in tokens[0] + tokens[1]):
-                disp1 = self._resolve_first(tokens[0])
-                disp2 = self._resolve_first(tokens[1])
-                if disp1 and not disp2 and len(tokens[1]) >= 2:
-                    return disp1, self._capitalize(tokens[1])
-                if disp2 and not disp1 and len(tokens[0]) >= 2:
-                    return disp2, self._capitalize(tokens[0])
-            elif len(tokens) == 1:
-                glued = self._split_glued_local_email(local_part, all_known, sorted_names)
-                if glued:
-                    return glued
-        return None
+    NICKNAME_EXPANSIONS: Dict[str, str] = {
+        "nico": "Nicolas",
+        "seb": "Sébastien",
+        "steph": "Stéphane",
+        "alex": "Alexandre",
+        "fred": "Frédéric",
+        "chris": "Christophe",
+        "greg": "Grégory",
+        "manu": "Emmanuel",
+        "mat": "Mathieu",
+        "flo": "Florent",
+        "ben": "Benjamin",
+        "tom": "Thomas",
+        "sam": "Samuel",
+        "max": "Maxime",
+        "guigui": "Guillaume",
+    }
 
-    def _infer_from_dotted_local(self, norm_first: str, local_part: str) -> str:
-        """Déduit le nom de famille depuis une partie locale avec point ('prenom.nom')."""
-        prefix, candidate_last = local_part.split(".", 1)
-        norm_prefix: str = self._normalize(prefix)
-        is_exact: bool = norm_prefix == norm_first
-        is_nick: bool = (
-            len(norm_first) >= 3
-            and len(norm_prefix) >= 3
-            and norm_first[:3] == norm_prefix[:3]
-            and (norm_prefix in self.frequent_first_names or norm_first in self.frequent_first_names)
-        )
-        if (is_exact or is_nick) and len(candidate_last) >= 2 and not any(ch.isdigit() for ch in candidate_last):
-            return self._capitalize(candidate_last.replace(".", " "))
-        return ""
-
-    def infer_last_name_from_emails(self, first_name: str, emails: List[str]) -> str:
-        """Déduit un nom de famille si un e-mail est au format 'prenom.nom' ou 'prenomnom'."""
-        norm_first: str = self._normalize(first_name)
-        if not norm_first:
+    @staticmethod
+    def _clean_text(value: Optional[str]) -> str:
+        """Nettoie les espaces insécables, BOM et espaces multiples."""
+        if not value:
             return ""
-        for email in emails:
-            canonical: str = ContactTextUtils.normalize_email_alias(email)
-            if "@" not in canonical:
+        cleaned: str = value.replace("\u00a0", " ").replace("\ufeff", "")
+        return re.sub(r"\s+", " ", cleaned).strip()
+
+    @classmethod
+    def _expand_first_name(cls, raw_first: str, norm_first: str) -> str:
+        """Développe un diminutif courant ou capitalise le prénom."""
+        if norm_first in cls.NICKNAME_EXPANSIONS:
+            return cls.NICKNAME_EXPANSIONS[norm_first]
+        return raw_first.capitalize()
+
+    @classmethod
+    def _is_known_or_nickname(cls, norm_tok: str, known_first_names: Set[str]) -> bool:
+        """Vérifie si un jeton est un prénom connu ou un diminutif reconnu."""
+        return norm_tok in known_first_names or norm_tok in cls.NICKNAME_EXPANSIONS
+
+    @classmethod
+    def _match_first_and_last_tokens(
+        cls,
+        tok1: str,
+        tok2: str,
+        norm1: str,
+        norm2: str,
+        known_first_names: Set[str],
+    ) -> Optional[Tuple[str, str]]:
+        """Identifie l'ordre (Prénom, Nom) parmi deux jetons alphabétiques."""
+        is_fn1: bool = cls._is_known_or_nickname(norm1, known_first_names)
+        is_fn2: bool = cls._is_known_or_nickname(norm2, known_first_names)
+        if is_fn1 and not is_fn2 and len(norm2) >= 2:
+            return (cls._expand_first_name(tok1, norm1), tok2.capitalize())
+        if is_fn2 and not is_fn1 and len(norm1) >= 2:
+            return (cls._expand_first_name(tok2, norm2), tok1.capitalize())
+        return None
+
+    @classmethod
+    def _split_glued_local_part(
+        cls, local_part: str, known_first_names: Set[str]
+    ) -> Optional[Tuple[str, str]]:
+        """Sépare un préfixe collé (ex. 'valmontcamille' ou 'camillevalmont')."""
+        norm_local: str = SharedCoreUtils.normalize_token(local_part)
+        candidates: Set[str] = set(known_first_names) | set(
+            cls.NICKNAME_EXPANSIONS.keys()
+        )
+        for fn in sorted(candidates, key=len, reverse=True):
+            if len(fn) < 4 or not norm_local.startswith(fn):
                 continue
-            local_part: str = canonical.rsplit("@", 1)[0].strip()
-            if "." in local_part:
-                inferred = self._infer_from_dotted_local(norm_first, local_part)
-                if inferred:
-                    return inferred
-            else:
-                norm_local: str = self._normalize(local_part)
+            rest: str = local_part[len(fn) :]
+            if (
+                len(rest) >= 3
+                and SharedCoreUtils.normalize_token(rest) not in candidates
+            ):
+                return (cls._expand_first_name(fn, fn), rest.capitalize())
+        for fn in sorted(candidates, key=len, reverse=True):
+            if len(fn) < 4 or not norm_local.endswith(fn):
+                continue
+            prefix: str = local_part[: len(local_part) - len(fn)]
+            if (
+                len(prefix) >= 3
+                and SharedCoreUtils.normalize_token(prefix) not in candidates
+            ):
+                return (cls._expand_first_name(fn, fn), prefix.capitalize())
+        return None
+
+    @classmethod
+    def parse_single_email_pair(
+        cls, email: str, known_first_names: Set[str]
+    ) -> Optional[Tuple[str, str]]:
+        """Analyse une adresse e-mail et retourne (Prénom, Nom) si détecté."""
+        if "@" not in email:
+            return None
+        local_part: str = email.split("@", 1)[0].strip().lower()
+        if not local_part or local_part in cls.GENERIC_EMAIL_PREFIXES:
+            return None
+
+        tokens: List[str] = [t for t in re.split(r"[\.\-_]+", local_part) if t]
+        if len(tokens) == 2:
+            t1, t2 = tokens
+            if re.match(r"^[a-zéèêëàâäîïôöùûüç]{2,}$", t1) and re.match(
+                r"^[a-zéèêëàâäîïôöùûüç]{2,}$", t2
+            ):
+                n1: str = SharedCoreUtils.normalize_token(t1)
+                n2: str = SharedCoreUtils.normalize_token(t2)
                 if (
-                    norm_local.startswith(norm_first)
-                    and len(norm_local) >= len(norm_first) + 2
-                    and norm_local not in self.frequent_first_names
+                    n1 not in cls.GENERIC_EMAIL_PREFIXES
+                    and n2 not in cls.GENERIC_EMAIL_PREFIXES
                 ):
-                    cand_last: str = local_part[len(norm_first) :].lstrip("_-")
-                    if len(cand_last) >= 2 and not any(ch.isdigit() for ch in cand_last):
-                        return self._capitalize(cand_last)
-        return ""
+                    matched = cls._match_first_and_last_tokens(
+                        t1, t2, n1, n2, known_first_names
+                    )
+                    if matched:
+                        return matched
+
+        if len(tokens) == 1 and re.match(r"^[a-zéèêëàâäîïôöùûüç]{4,}$", local_part):
+            glued = cls._split_glued_local_part(local_part, known_first_names)
+            if glued:
+                return glued
+            norm_local: str = SharedCoreUtils.normalize_token(local_part)
+            if (
+                norm_local in known_first_names
+                and norm_local not in cls.GENERIC_EMAIL_PREFIXES
+            ):
+                return (cls._clean_text(local_part).capitalize(), "")
+
+        return None
+
+    @classmethod
+    def extract_identity_pair_from_emails(
+        cls, emails: List[str], known_first_names: Set[str]
+    ) -> Optional[Tuple[str, str]]:
+        """Retourne le premier couple (Prénom, Nom) déduit d'une liste d'e-mails."""
+        for email in emails:
+            pair = cls.parse_single_email_pair(email, known_first_names)
+            if pair:
+                return pair
+        return None
+
+    @classmethod
+    def extract_identity_from_emails(
+        cls, emails: List[str], known_first_names: Set[str]
+    ) -> Optional[str]:
+        """Tente de déduire 'Prénom Nom' depuis une liste d'e-mails."""
+        pair = cls.extract_identity_pair_from_emails(emails, known_first_names)
+        if not pair:
+            return None
+        first_n, last_n = pair
+        return f"{first_n} {last_n}".strip()

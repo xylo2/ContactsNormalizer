@@ -4,11 +4,12 @@
 """Module config_manager.py."""
 
 import configparser
-import json
 import os
 from typing import Any, Dict, List, Set, Tuple
 from contact_normalizer.core_utils import SharedCoreUtils
+from contact_normalizer.excluded_contacts_store import ExcludedContactsStore
 from contact_normalizer.geo_data import FrenchGeoCatalog
+from contact_normalizer.overrides_store import ContactOverridesStore
 
 
 class ContactsConfig:
@@ -17,6 +18,76 @@ class ContactsConfig:
     """
 
     DEFAULT_CONFIG_PATH: str = "config.ini"
+    _PATH_DEFAULTS: Tuple[Tuple[str, str, str], ...] = (
+        ("first_names_file", "first_names_file", "data/prenoms.txt"),
+        ("locations_file", "locations_file", "data/villes_masquees.txt"),
+        (
+            "surname_collisions_file",
+            "surname_collisions_file",
+            "data/collisions_noms.txt",
+        ),
+        ("excluded_words_file", "excluded_words_file", "data/mots_exclus.txt"),
+        (
+            "suggested_first_names_file",
+            "suggested_first_names_file",
+            "output_contacts/.intermediates/suggested_first_names.txt",
+        ),
+        (
+            "excluded_contacts_file",
+            "excluded_contacts_file",
+            "output_contacts/excluded_contacts.txt",
+        ),
+        (
+            "overrides_file",
+            "overrides_file",
+            "output_contacts/contacts_overrides.json",
+        ),
+        (
+            "output_file",
+            "output_file",
+            "output_contacts/.intermediates/indexed_contacts.txt",
+        ),
+        (
+            "anonymized_output_file",
+            "anonymized_output_file",
+            "output_contacts/.intermediates/anonymized_contacts.txt",
+        ),
+        (
+            "surnames_output_file",
+            "surnames_output_file",
+            "output_contacts/.intermediates/contact_surnames.txt",
+        ),
+        (
+            "deduplicated_output_file",
+            "deduplicated_output_file",
+            "output_contacts/.intermediates/deduplicated_contacts.txt",
+        ),
+        (
+            "inverted_output_file",
+            "inverted_output_file",
+            "output_contacts/contacts.txt",
+        ),
+        (
+            "manual_contacts_file",
+            "manual_contacts_file",
+            "output_contacts/manual_contacts.txt",
+        ),
+        (
+            "discovered_contacts_file",
+            "discovered_contacts_file",
+            "output_contacts/discovered_email_contacts.txt",
+        ),
+        (
+            "clean_csv_output_file",
+            "clean_csv_output_file",
+            "output_contacts/google_contacts_clean.csv",
+        ),
+        (
+            "clean_vcf_output_file",
+            "clean_vcf_output_file",
+            "output_contacts/contacts_clean.vcf",
+        ),
+    )
 
     def __init__(self, config_path: str = DEFAULT_CONFIG_PATH) -> None:
         """Initialise et lit la configuration INI."""
@@ -25,147 +96,109 @@ class ContactsConfig:
         self.parser: configparser.ConfigParser = configparser.ConfigParser()
         if os.path.exists(self.config_path):
             self.parser.read(self.config_path, encoding="utf-8")
-        self._init_input_settings()
-        self._init_output_paths()
+        self._init_paths()
         self._init_formatting_and_rules()
+        self._init_lexicons()
 
-    def _init_input_settings(self) -> None:
-        """Initialise le dossier source, les préfixes, l'encodage et les référentiels."""
+    def _init_paths(self) -> None:
+        """Initialise le dossier source, les préfixes et les chemins de fichiers."""
         default_csv_dir: str = (
             self.parser.get("paths", "input_contacts_dir", fallback="").strip()
             or "input_contacts"
         )
-        resolved_csv: str = self._resolve_path("files", "csv_directory", default_csv_dir)
-        base_norm: str = os.path.normcase(os.path.abspath(self.base_dir))
-        csv_norm: str = os.path.normcase(os.path.abspath(resolved_csv))
-        if (
-            os.path.basename(base_norm) != "anonvault"
-            and not csv_norm.startswith(base_norm + os.sep)
-        ):
-            resolved_csv = os.path.normpath(os.path.join(self.base_dir, "input_contacts"))
-        self.csv_directory: str = resolved_csv
+        self.csv_directory: str = self._resolve_path(
+            "files", "csv_directory", default_csv_dir
+        )
         raw_prefixes: str = self.parser.get("files", "csv_prefixes", fallback="")
         self.csv_prefixes: List[str] = [
             p.strip().lower() for p in raw_prefixes.split(",") if p.strip()
         ]
-        self.encoding: str = self.parser.get("files", "encoding", fallback="utf-8-sig").strip()
-        self.first_names_file: str = self._resolve_path("files", "first_names_file", "data/prenoms.txt")
-        self.locations_file: str = self._resolve_path("files", "locations_file", "data/villes_masquees.txt")
-        self.surname_collisions_file: str = self._resolve_path("files", "surname_collisions_file", "data/collisions_noms.txt")
-        self.excluded_words_file: str = self._resolve_path("files", "excluded_words_file", "data/mots_exclus.txt")
-    def _init_output_paths(self) -> None:
-        """Initialise les chemins de sortie intermédiaires, finaux et d'exclusions."""
-        self.suggested_first_names_file: str = self._resolve_path(
-            "files", "suggested_first_names_file",
-            "output_contacts/.intermediates/suggested_first_names.txt",
-        )
-        self.excluded_contacts_file: str = self._resolve_path(
-            "files", "excluded_contacts_file", "output_contacts/excluded_contacts.txt"
-        )
-        self.overrides_file: str = self._resolve_path(
-            "files", "overrides_file", "output_contacts/contacts_overrides.json"
-        )
-        self.output_file: str = self._resolve_path(
-            "files", "output_file", "output_contacts/.intermediates/indexed_contacts.txt"
-        )
-        self.anonymized_output_file: str = self._resolve_path(
-            "files", "anonymized_output_file", "output_contacts/.intermediates/anonymized_contacts.txt"
-        )
-        self.surnames_output_file: str = self._resolve_path(
-            "files", "surnames_output_file", "output_contacts/.intermediates/contact_surnames.txt"
-        )
-        self.deduplicated_output_file: str = self._resolve_path(
-            "files", "deduplicated_output_file", "output_contacts/.intermediates/deduplicated_contacts.txt"
-        )
-        self.inverted_output_file: str = self._resolve_path(
-            "files", "inverted_output_file", "output_contacts/contacts.txt"
-        )
-        self.manual_contacts_file: str = self._resolve_path(
-            "files", "manual_contacts_file", "output_contacts/manual_contacts.txt"
-        )
-        self.discovered_contacts_file: str = self._resolve_path(
-            "files", "discovered_contacts_file", "output_contacts/discovered_email_contacts.txt"
-        )
-        self.clean_csv_output_file: str = self._resolve_path(
-            "files", "clean_csv_output_file", "output_contacts/google_contacts_clean.csv"
-        )
-        self.clean_vcf_output_file: str = self._resolve_path(
-            "files", "clean_vcf_output_file", "output_contacts/contacts_clean.vcf"
+        self.encoding: str = self.parser.get(
+            "files", "encoding", fallback="utf-8-sig"
+        ).strip()
+        for attr_name, ini_key, default_rel in self._PATH_DEFAULTS:
+            setattr(
+                self,
+                attr_name,
+                self._resolve_path("files", ini_key, default_rel),
+            )
+        raw_all_emails: str = self.parser.get(
+            "files", "all_emails_file", fallback=""
+        ).strip()
+        self.all_emails_file: str = (
+            self._resolve_path("files", "all_emails_file", raw_all_emails)
+            if raw_all_emails
+            else ""
         )
 
     def _init_formatting_and_rules(self) -> None:
-        """Initialise les options de formatage, d'anonymisation et les lexiques."""
-        self.clean_phone_spaces: bool = self.parser.getboolean("formatting", "clean_phone_spaces", fallback=False)
-        self.lowercase_emails: bool = self.parser.getboolean("formatting", "lowercase_emails", fallback=True)
-        self.separator: str = self.parser.get("formatting", "separator", fallback="=").strip()
-        self.merge_separator: str = self.parser.get("formatting", "merge_separator", fallback="et").strip()
+        """Initialise les options de formatage et règles d'anonymisation."""
+        self.clean_phone_spaces: bool = self.parser.getboolean(
+            "formatting", "clean_phone_spaces", fallback=False
+        )
+        self.lowercase_emails: bool = self.parser.getboolean(
+            "formatting", "lowercase_emails", fallback=True
+        )
+        self.separator: str = self.parser.get(
+            "formatting", "separator", fallback="="
+        ).strip()
+        self.merge_separator: str = self.parser.get(
+            "formatting", "merge_separator", fallback="et"
+        ).strip()
         self.ignored_domains: Set[str] = self._parse_csv_set(
-            "anonymizer", "ignored_domains",
+            "anonymizer",
+            "ignored_domains",
             "gmail, yahoo, hotmail, outlook, orange, free, sfr, laposte, icloud",
         )
         self.all_ignored_domains_norm: Set[str] = set(self.ignored_domains)
         self.entity_prefixes: Set[str] = self._parse_csv_set(
-            "anonymizer", "entity_prefixes",
-            "cabinet, mairie, clinique, hopital, pharmacie, laboratoire, banque, sarl, sas",
+            "anonymizer",
+            "entity_prefixes",
+            "cabinet, mairie, clinique, hopital, pharmacie, laboratoire, "
+            "banque, sarl, sas",
         )
         self.all_entity_prefixes_norm: Set[str] = set(self.entity_prefixes)
         self.company_keywords: Set[str] = self._parse_csv_set(
-            "anonymizer", "company_keywords",
+            "anonymizer",
+            "company_keywords",
             "immobilier, communication, conseil, assurance, banque, sante, services",
         )
         self.all_company_keywords_norm: Set[str] = set(self.company_keywords)
-        self.known_first_names: Set[str] = SharedCoreUtils.load_first_names_set(self.first_names_file)
-        self.masked_locations: Set[str] = SharedCoreUtils.load_locations_set(self.locations_file)
-        self.extra_locations: Set[str] = self._parse_csv_set("anonymizer", "extra_locations", "")
+
+    def _init_lexicons(self) -> None:
+        """Charge les référentiels lexicaux, lieux masqués et exclusions."""
+        self.known_first_names: Set[str] = SharedCoreUtils.load_first_names_set(
+            self.first_names_file
+        )
+        self.masked_locations: Set[str] = SharedCoreUtils.load_locations_set(
+            self.locations_file
+        )
+        self.extra_locations: Set[str] = self._parse_csv_set(
+            "anonymizer", "extra_locations", ""
+        )
         self.masked_locations.update(self.extra_locations)
-        self.all_excluded_locations_norm: Set[str] = FrenchGeoCatalog.build_normalized_set(self.masked_locations)
-        self.surname_collisions: Set[str] = SharedCoreUtils.load_words_set(self.surname_collisions_file)
-        self.excluded_words: Set[str] = SharedCoreUtils.load_words_set(self.excluded_words_file)
+        self.all_excluded_locations_norm: Set[str] = (
+            FrenchGeoCatalog.build_normalized_set(self.masked_locations)
+        )
+        self.surname_collisions: Set[str] = SharedCoreUtils.load_words_set(
+            self.surname_collisions_file
+        )
+        self.excluded_words: Set[str] = SharedCoreUtils.load_words_set(
+            self.excluded_words_file
+        )
         self.domain_aliases: Dict[str, str] = self._load_domain_aliases()
-        self.excluded_contact_identifiers, self.excluded_contact_labels = self._load_excluded_contacts()
+        self.excluded_contact_identifiers, self.excluded_contact_labels = (
+            ExcludedContactsStore(
+                self.excluded_contacts_file, separator=self.separator
+            ).load()
+        )
+
     def load_overrides(self) -> Dict[str, Any]:
         """Charge les fusions (merges) et défusions (splits) depuis overrides_file."""
-        default_data: Dict[str, Any] = {"merges": {}, "splits": {}}
-        if not self.overrides_file or not os.path.isfile(self.overrides_file):
-            return default_data
-        try:
-            with open(self.overrides_file, "r", encoding="utf-8") as f_in:
-                raw = json.load(f_in)
-            if isinstance(raw, dict):
-                merges = raw.get("merges") if isinstance(raw.get("merges"), dict) else {}
-                splits = raw.get("splits") if isinstance(raw.get("splits"), dict) else {}
-                return {"merges": dict(merges), "splits": dict(splits)}
-        except (OSError, json.JSONDecodeError):
-            pass
-        return default_data
-
-    def _load_excluded_contacts(self) -> Tuple[Set[str], Set[str]]:
-        """Charge les coordonnées et libellés supprimés depuis excluded_contacts_file."""
-        ids: Set[str] = set()
-        labels: Set[str] = set()
-        if not self.excluded_contacts_file or not os.path.exists(self.excluded_contacts_file):
-            return ids, labels
-        with open(self.excluded_contacts_file, "r", encoding="utf-8", errors="ignore") as f:
-            for raw_line in f:
-                line: str = raw_line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                parts: List[str] = [p.strip() for p in line.split(self.separator, 1)] if self.separator in line else [line]
-                for part in parts:
-                    if not part:
-                        continue
-                    norm_id: str = SharedCoreUtils.normalize_identifier(part)
-                    if "@" in part or SharedCoreUtils.normalize_phone_identifier(part):
-                        if norm_id:
-                            ids.add(norm_id)
-                    else:
-                        norm_lbl: str = SharedCoreUtils.normalize_compact_text(part)
-                        if norm_lbl:
-                            labels.add(norm_lbl)
-        return ids, labels
+        return ContactOverridesStore(overrides_file=self.overrides_file).load()
 
     def is_contact_excluded(self, coordinate: str, label: str = "") -> bool:
-        """Indique si une coordonnée ou un libellé figure dans la liste d'exclusion."""
+        """Indique si une coordonnée ou un libellé figure dans les exclusions."""
         if coordinate:
             norm_coord: str = SharedCoreUtils.normalize_identifier(coordinate)
             if norm_coord and norm_coord in self.excluded_contact_identifiers:
@@ -179,13 +212,15 @@ class ContactsConfig:
     def get_csv_files(self) -> List[str]:
         """Retourne la liste des fichiers CSV et vCard (.vcf) dans csv_directory."""
         if not os.path.isdir(self.csv_directory):
-            return []
-        matched: List[str] = []
+            return list()
+        matched: List[str] = list()
         for fname in sorted(os.listdir(self.csv_directory)):
             low: str = fname.lower()
             if not low.endswith((".csv", ".vcf")):
                 continue
-            if not self.csv_prefixes or any(low.startswith(p) for p in self.csv_prefixes):
+            if not self.csv_prefixes or any(
+                low.startswith(p) for p in self.csv_prefixes
+            ):
                 matched.append(os.path.join(self.csv_directory, fname))
         return matched
 
