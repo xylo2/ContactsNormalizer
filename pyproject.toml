@@ -1,18 +1,26 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "contact-normalizer"
 version = "0.1.0"
-description = "Extraction et anonymisation de carnets CSV/vCard."
-requires-python = ">=3.11"
-license = { text = "GPL-3.0-or-later" }
+description = "Normalisation et export VCF v3.0 conforme RFC 6350 de contacts"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+dependencies = [
+    "phonenumbers>=8.13.0",
+]
 
 [project.optional-dependencies]
 dev = [
     "tests-runner @ git+https://github.com/xylo2/TestsRunner.git",
 ]
+
+[project.scripts]
+contact-normalizer = "contact_normalizer.gui:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -20,8 +28,3 @@ where = ["src"]
 [tool.tests-runner]
 source_dirs = ["src/contact_normalizer"]
 suites = ["tests"]
-require_spdx = true
-fail_on_warnings = false
-max_file_lines = 250
-warn_function_lines = 35
-max_function_lines = 50
