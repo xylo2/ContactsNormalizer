@@ -27,7 +27,9 @@ class TestExcludedContacts(unittest.TestCase):
         self.tmp_dir: str = tempfile.mkdtemp(prefix="test_excl_cnt_")
         self.in_dir: str = os.path.join(self.tmp_dir, "input_contacts")
         os.makedirs(self.in_dir, exist_ok=True)
-        with open(os.path.join(self.tmp_dir, "prenoms.txt"), "w", encoding="utf-8") as f:
+        with open(
+            os.path.join(self.tmp_dir, "prenoms.txt"), "w", encoding="utf-8"
+        ) as f:
             f.write("jean\nmarie\n")
         self.ini_path: str = os.path.join(self.tmp_dir, "config.ini")
         with open(self.ini_path, "w", encoding="utf-8") as f_ini:
@@ -58,7 +60,9 @@ class TestExcludedContacts(unittest.TestCase):
         os.makedirs(out_dir, exist_ok=True)
         excl_path: str = os.path.join(out_dir, "excluded_contacts.txt")
         with open(excl_path, "w", encoding="utf-8") as f_ex:
-            f_ex.write("# Contacts supprimés dans AnonVault\n06 11 22 33 44\njean.dupont+alias@exemple.fr\n")
+            f_ex.write(
+                "# Contacts supprimés dans AnonVault\n06 11 22 33 44\njean.dupont+alias@exemple.fr\n"
+            )
 
         rc: int = run_contacts_main(["--config", self.ini_path, "--export-clean"])
         self.assertEqual(rc, 0)

@@ -25,7 +25,9 @@ from contact_normalizer.config_manager import ContactsConfig
 from contact_normalizer.contact_grouping_service import ContactGroupingService
 from contact_normalizer.core_utils import SharedCoreUtils
 from contact_normalizer.csv_reader import GoogleContactsReader
-from contact_normalizer.discovered_contacts_builder import DiscoveredEmailContactsBuilder
+from contact_normalizer.discovered_contacts_builder import (
+    DiscoveredEmailContactsBuilder,
+)
 from contact_normalizer.inverter import ContactsInverter
 from contact_normalizer.text_utils import ContactTextUtils
 from contact_normalizer.vcard_reader import VCardContactsReader
@@ -36,7 +38,9 @@ class TestCoverageNormalizer(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmp_dir: str = tempfile.mkdtemp(prefix="test_cov_norm_")
-        with open(os.path.join(self.tmp_dir, "prenoms.txt"), "w", encoding="utf-8") as f:
+        with open(
+            os.path.join(self.tmp_dir, "prenoms.txt"), "w", encoding="utf-8"
+        ) as f:
             f.write("camille\nmarc\nsophie\njean\nmarie\n")
         with open(os.path.join(self.tmp_dir, "villes.txt"), "w", encoding="utf-8") as f:
             f.write("lyon\nparis\n")
@@ -61,6 +65,7 @@ class TestCoverageNormalizer(unittest.TestCase):
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
+
     def test_vcard_reader_and_anonymizer_couples_and_domains(self) -> None:
         """Couvre VCardContactsReader (.vcf) et ContactsAnonymizer."""
         os.makedirs(self.cfg.csv_directory, exist_ok=True)
@@ -144,7 +149,9 @@ class TestCoverageNormalizer(unittest.TestCase):
         os.makedirs(self.cfg.csv_directory, exist_ok=True)
         csv_p: str = os.path.join(self.cfg.csv_directory, "sample.csv")
         with open(csv_p, "w", encoding="utf-8") as f_c:
-            f_c.write("First Name,Last Name,E-mail 1 - Value\nCamille,Dupont,cam@ex.fr\n")
+            f_c.write(
+                "First Name,Last Name,E-mail 1 - Value\nCamille,Dupont,cam@ex.fr\n"
+            )
         mapping: dict = {}
         parse_catalog_file_to_mapping(csv_p, self.ini_path, mapping)
         self.assertIn("cam@ex.fr", mapping)
@@ -154,20 +161,29 @@ class TestCoverageNormalizer(unittest.TestCase):
             {"contacts_dir": c_dir, "contacts_file": self.cfg.inverted_output_file}
         )
         items = [
-            {"display_name": "Jean Dupont", "alias": "Jean D.", "identifiers": ["0600000001"]},
+            {
+                "display_name": "Jean Dupont",
+                "alias": "Jean D.",
+                "identifiers": ["0600000001"],
+            },
             {"display_name": "J. Dupont", "alias": "J. D.", "identifiers": ["j@ex.fr"]},
         ]
-        self.assertEqual(grp.merge_contact_items(items, "Jean Dupont", items), "Jean Dupont")
+        self.assertEqual(
+            grp.merge_contact_items(items, "Jean Dupont", items), "Jean Dupont"
+        )
         merged = grp.apply_overrides_to_items(items)
         self.assertEqual(len(merged), 1)
         self.assertEqual(grp.split_contact_item(merged[0], merged), 2)
 
         emails_pool: str = os.path.join(self.tmp_dir, "all_emails.txt")
         with open(emails_pool, "w", encoding="utf-8") as f_em:
-            f_em.write("sophie.martin@exemple.fr|Sophie Martin\nbot@https://www.google.com")
+            f_em.write(
+                "sophie.martin@exemple.fr|Sophie Martin\nbot@https://www.google.com"
+            )
         self.cfg.all_emails_file = emails_pool  # type: ignore[attr-defined]
         added, total = DiscoveredEmailContactsBuilder(self.cfg).build_or_update()
         self.assertEqual((added, total), (2, 2))
+
     def test_core_utils_and_tools_coverage(self) -> None:
         """Couvre SharedCoreUtils, check_code_rules et fix_docs_and_svg_urls."""
         self.assertEqual(
@@ -175,11 +191,14 @@ class TestCoverageNormalizer(unittest.TestCase):
             os.path.normpath(self.ini_path),
         )
         self.assertEqual(SharedCoreUtils.normalize_fr_phone("invalid"), "")
-        self.assertEqual(SharedCoreUtils.normalize_identifier("Test@Ex.FR"), "test@ex.fr")
+        self.assertEqual(
+            SharedCoreUtils.normalize_identifier("Test@Ex.FR"), "test@ex.fr"
+        )
         self.assertEqual(SharedCoreUtils.format_duration(119.99), "2 min 0s")
 
-        with patch.object(os, "name", "posix"), patch(
-            "subprocess.Popen", side_effect=OSError("no systemd")
+        with (
+            patch.object(os, "name", "posix"),
+            patch("subprocess.Popen", side_effect=OSError("no systemd")),
         ):
             SharedCoreUtils.prevent_sleep(True)
             SharedCoreUtils.prevent_sleep(False)
@@ -199,17 +218,23 @@ class TestCoverageNormalizer(unittest.TestCase):
         svg_p: str = os.path.join(self.tmp_dir, "icon.svg")
         with open(svg_p, "w", encoding="utf-8") as f_s:
             f_s.write('<svg xmlns="http://' + 'w3.org"></svg>')
-        self.assertEqual(fix_docs_and_svg_urls.fix_svg_namespace(self.tmp_dir), ["icon.svg"])
+        self.assertEqual(
+            fix_docs_and_svg_urls.fix_svg_namespace(self.tmp_dir), ["icon.svg"]
+        )
 
         md_p: str = os.path.join(self.tmp_dir, "doc.md")
         with open(md_p, "w", encoding="utf-8") as f_m:
             f_m.write("https://github." + " com/test")
-        self.assertEqual(fix_docs_and_svg_urls.fix_markdown_docs(self.tmp_dir), ["doc.md"])
+        self.assertEqual(
+            fix_docs_and_svg_urls.fix_markdown_docs(self.tmp_dir), ["doc.md"]
+        )
 
         tmp_f: str = os.path.join(self.tmp_dir, "iaexport")
         with open(tmp_f, "w", encoding="utf-8") as f_t:
             f_t.write("tmp")
-        self.assertEqual(fix_docs_and_svg_urls.cleanup_temp_files(self.tmp_dir), ["iaexport"])
+        self.assertEqual(
+            fix_docs_and_svg_urls.cleanup_temp_files(self.tmp_dir), ["iaexport"]
+        )
 
 
 if __name__ == "__main__":

@@ -57,6 +57,8 @@ def _build_coverage_obj(data_file: Optional[str] = None) -> Optional[Any]:
     if data_file:
         kw["data_file"] = data_file
     return coverage.Coverage(**kw)
+
+
 def _run_single_test_module(
     mod_name: str, cov_dir: Optional[str]
 ) -> Tuple[str, bool, int, str, List[Tuple[float, str]], Optional[str]]:
@@ -77,8 +79,12 @@ def _run_single_test_module(
         cov.stop()
         cov.save()
     return (
-        mod_name, result.wasSuccessful(), result.testsRun,
-        buf.getvalue(), list(getattr(result, "test_timings", [])), cov_file,
+        mod_name,
+        result.wasSuccessful(),
+        result.testsRun,
+        buf.getvalue(),
+        list(getattr(result, "test_timings", [])),
+        cov_file,
     )
 
 
@@ -95,7 +101,9 @@ def _format_coverage_summary(cov: Any, show_missing: bool = True) -> None:
         if pct_idx >= 3:
             pct = float(parts[pct_idx].rstrip("%"))
             stmts, miss = int(parts[pct_idx - 2]), int(parts[pct_idx - 1])
-            rel = os.path.relpath(" ".join(parts[: pct_idx - 2]), ROOT_DIR).replace("\\", "/")
+            rel = os.path.relpath(" ".join(parts[: pct_idx - 2]), ROOT_DIR).replace(
+                "\\", "/"
+            )
             rows.append((pct, rel, stmts, miss, " ".join(parts[pct_idx + 1 :]).strip()))
     rows.sort()
     print(f"{'Module':<46} | {'Couv.':>6} | {'Statut':<7} | {'Lignes'}", flush=True)
@@ -117,10 +125,13 @@ def main() -> None:
     warnings.simplefilter("default")
     parser = argparse.ArgumentParser(description="Lance les tests en parallèle.")
     parser.add_argument("--no-missing", action="store_true")
-    parser.add_argument("-j", "--workers", type=int, default=min(4, os.cpu_count() or 2))
+    parser.add_argument(
+        "-j", "--workers", type=int, default=min(4, os.cpu_count() or 2)
+    )
     args = parser.parse_args()
     mods = sorted(
-        fn[:-3] for fn in os.listdir(TESTS_DIR)
+        fn[:-3]
+        for fn in os.listdir(TESTS_DIR)
         if fn.startswith("test_") and fn.endswith(".py")
     )
     timings: List[Tuple[float, str]] = []

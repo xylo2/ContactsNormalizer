@@ -10,9 +10,9 @@ from typing import List, Optional
 
 ROOT_DIR: str = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPDX_HEADER: str = (
-    "# SPDX-License-Identifier: GPL-3.0-or-later\n"
-    "# Copyright (C) 2026 Utilisateur_A\n"
+    "# SPDX-License-Identifier: GPL-3.0-or-later\n# Copyright (C) 2026 Utilisateur_A\n"
 )
+
 
 def _iter_python_files(root_dir: str) -> List[str]:
     """Liste les fichiers Python du projet hors environnements virtuels."""
@@ -27,6 +27,7 @@ def _iter_python_files(root_dir: str) -> List[str]:
             if fname.endswith(".py") and fname != "__init__.py":
                 targets.append(os.path.join(dirpath, fname))
     return sorted(targets)
+
 
 def _auto_insert_missing_docstrings(fpath: str) -> bool:
     """Insère automatiquement l'en-tête SPDX et la docstring de module manquants."""
@@ -46,9 +47,7 @@ def _auto_insert_missing_docstrings(fpath: str) -> bool:
     idx: int = 0
     if lines and lines[0].startswith("#!"):
         idx = 1
-    while idx < len(lines) and (
-        lines[idx].startswith("#") or not lines[idx].strip()
-    ):
+    while idx < len(lines) and (lines[idx].startswith("#") or not lines[idx].strip()):
         idx += 1
 
     header_block: str = "" if has_spdx else f"{SPDX_HEADER}\n"
@@ -56,12 +55,11 @@ def _auto_insert_missing_docstrings(fpath: str) -> bool:
     doc_block: str = "" if has_doc else f'"""Module {mod_name}."""\n\n'
     prefix: str = "\n".join(lines[:idx])
     body: str = "\n".join(lines[idx:])
-    new_src: str = (
-        f"{prefix}\n{header_block}{doc_block}{body}".lstrip("\n") + "\n"
-    )
+    new_src: str = f"{prefix}\n{header_block}{doc_block}{body}".lstrip("\n") + "\n"
     with open(fpath, "w", encoding="utf-8", newline="\n") as f_out:
         f_out.write(new_src)
     return True
+
 
 def check_file(fpath: str, check_docstrings: bool = True) -> List[str]:
     """Contrôle un fichier Python individuel et retourne les anomalies."""
@@ -84,6 +82,7 @@ def check_file(fpath: str, check_docstrings: bool = True) -> List[str]:
         errs.append(f"{rel}: erreur de syntaxe ({exc})")
     return errs
 
+
 def main(argv: Optional[List[str]] = None) -> int:
     """Contrôle les règles de qualité (avec --fix optionnel)."""
     parser = argparse.ArgumentParser(description="Vérifie les règles de code.")
@@ -101,6 +100,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f" - {err}")
         return 1
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -51,13 +51,13 @@ class TestBoostCoverageContacts(unittest.TestCase):
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
+
     def test_tools_check_code_rules_and_run_tests_clip_cli(self) -> None:
         """Vérifie check_code_rules (--fix) et la délégation run_tests_clip.main."""
         py_ok: str = os.path.join(self.tmp_dir, "ok_mod.py")
         with open(py_ok, "w", encoding="utf-8") as f_ok:
             f_ok.write(
-                "# SPDX-License-Identifier: GPL-3.0-or-later\n"
-                '"""Doc."""\nx = 1\n'
+                '# SPDX-License-Identifier: GPL-3.0-or-later\n"""Doc."""\nx = 1\n'
             )
         py_bad: str = os.path.join(self.tmp_dir, "needs_fix.py")
         with open(py_bad, "w", encoding="utf-8") as f_bad:
@@ -81,8 +81,9 @@ class TestBoostCoverageContacts(unittest.TestCase):
         self.assertEqual(SharedCoreUtils.format_duration(3665.0), "1 h 01 min 5s")
 
         target_txt: str = os.path.join(self.tmp_dir, "locked.txt")
-        with patch("os.replace", side_effect=PermissionError("locked")), patch(
-            "time.sleep"
+        with (
+            patch("os.replace", side_effect=PermissionError("locked")),
+            patch("time.sleep"),
         ):
             SharedCoreUtils.atomic_write_text(target_txt, "contenu_secours")
         with open(target_txt, "r", encoding="utf-8") as f_in:
@@ -90,9 +91,10 @@ class TestBoostCoverageContacts(unittest.TestCase):
 
     def test_core_utils_prevent_sleep_posix(self) -> None:
         """Couvre l'inhibition de veille POSIX via systemd-inhibit."""
-        with patch.object(os, "name", "posix"), patch(
-            "subprocess.Popen", side_effect=OSError("no systemd")
-        ) as mock_popen:
+        with (
+            patch.object(os, "name", "posix"),
+            patch("subprocess.Popen", side_effect=OSError("no systemd")) as mock_popen,
+        ):
             SharedCoreUtils.prevent_sleep(True)
             SharedCoreUtils.prevent_sleep(False)
             self.assertEqual(mock_popen.call_count, 1)
@@ -100,6 +102,7 @@ class TestBoostCoverageContacts(unittest.TestCase):
                 SharedCoreUtils.resolve_config_path(self.ini_path, self.tmp_dir),
                 os.path.normpath(self.ini_path),
             )
+
     def test_public_csv_vcard_readers_and_deduplicator(self) -> None:
         """Valide parse_file (CSV/vCard cp1252), le pipeline vide et deduplicator."""
         runner = ContactsPipelineRunner(self.cfg)

@@ -27,8 +27,12 @@ class TestContactsPipeline(unittest.TestCase):
 
     def test_shared_normalization_and_duration(self) -> None:
         """Vérifie la normalisation des téléphones FR, alias e-mails et durées."""
-        self.assertEqual(SharedCoreUtils.normalize_identifier("+33 6 12 34 56 78"), "0612345678")
-        self.assertEqual(SharedCoreUtils.normalize_identifier("0033612345678"), "0612345678")
+        self.assertEqual(
+            SharedCoreUtils.normalize_identifier("+33 6 12 34 56 78"), "0612345678"
+        )
+        self.assertEqual(
+            SharedCoreUtils.normalize_identifier("0033612345678"), "0612345678"
+        )
         self.assertEqual(
             SharedCoreUtils.normalize_email_alias("Jean.Dupont+impots@Gmail.com"),
             "jean.dupont@gmail.com",
@@ -43,13 +47,19 @@ class TestContactsPipeline(unittest.TestCase):
         prefixes = {"cabinet", "mairie"}
         keywords = {"communication", "immobilier"}
         self.assertTrue(
-            ContactTextUtils.is_non_person_entity("Cabinet AnonVault", "0102030405", prefixes, keywords, first_names)
+            ContactTextUtils.is_non_person_entity(
+                "Cabinet AnonVault", "0102030405", prefixes, keywords, first_names
+            )
         )
         self.assertTrue(
-            ContactTextUtils.is_non_person_entity("Société Générale", "contact@sg.fr", prefixes, keywords, first_names)
+            ContactTextUtils.is_non_person_entity(
+                "Société Générale", "contact@sg.fr", prefixes, keywords, first_names
+            )
         )
         self.assertFalse(
-            ContactTextUtils.is_non_person_entity("Jean Dupont", "0601020304", prefixes, keywords, first_names)
+            ContactTextUtils.is_non_person_entity(
+                "Jean Dupont", "0601020304", prefixes, keywords, first_names
+            )
         )
         self.assertEqual(
             ContactTextUtils.abbreviate_locations_in_text("Agence Caen-Sud", {"caen"}),
@@ -80,11 +90,20 @@ class TestContactsPipeline(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="test_contacts_") as tmp_dir:
             export_dir: str = os.path.join(tmp_dir, "export_contacts")
             os.makedirs(export_dir, exist_ok=True)
-            with open(os.path.join(tmp_dir, "prenoms.txt"), "w", encoding="utf-8") as f_fn:
+            with open(
+                os.path.join(tmp_dir, "prenoms.txt"), "w", encoding="utf-8"
+            ) as f_fn:
                 f_fn.write("jean\njeanne\nmarie\n")
-            with open(os.path.join(tmp_dir, "collisions_noms.txt"), "w", encoding="utf-8") as f_col:
+            with open(
+                os.path.join(tmp_dir, "collisions_noms.txt"), "w", encoding="utf-8"
+            ) as f_col:
                 f_col.write("grand\nblanc\n")
-            with open(os.path.join(export_dir, "contacts_test.csv"), "w", encoding="utf-8-sig", newline="") as f_csv:
+            with open(
+                os.path.join(export_dir, "contacts_test.csv"),
+                "w",
+                encoding="utf-8-sig",
+                newline="",
+            ) as f_csv:
                 f_csv.write(
                     "First Name,Last Name,E-mail 1 - Value,Phone 1 - Value\n"
                     "Jean,Dupont,jean.dupont@exemple.fr,06 01 02 03 04\n"

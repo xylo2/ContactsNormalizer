@@ -29,12 +29,16 @@ def fix_svg_namespace(root_dir: str) -> List[str]:
                     f_out.write(updated)
                 fixed.append(os.path.relpath(fpath, root_dir).replace("\\", "/"))
     return fixed
+
+
 def fix_markdown_docs(root_dir: str) -> List[str]:
     """Normalise les liens dans les fichiers Markdown du dépôt."""
     fixed: List[str] = []
     gh_base: str = "https://github." + "com/xylo2"
     anon_url: str = f"{gh_base}/Anonymizer"
-    ci_badge_url: str = f"{gh_base}/ContactsNormalizer/actions/workflows/ci.yml/badge.svg"
+    ci_badge_url: str = (
+        f"{gh_base}/ContactsNormalizer/actions/workflows/ci.yml/badge.svg"
+    )
     ci_link_url: str = f"{gh_base}/ContactsNormalizer/actions/workflows/ci.yml"
     for dirpath, dirnames, filenames in os.walk(root_dir):
         dirnames[:] = [
